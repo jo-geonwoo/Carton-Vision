@@ -69,7 +69,10 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
   <button id="camBtn" type="button" disabled>카메라 켜기</button>
   <button id="goldBtn" type="button" disabled>골든 샘플 등록</button>
   <button class="ghost" id="addBtn" type="button" disabled>방금 카톤을 양품으로 추가</button>
+  <button class="ghost" id="nowBtn" type="button" disabled>지금 판정</button>
+  <button class="ghost" id="diagBtn" type="button" disabled>인식 확인</button>
 </div>
+<div class="card" id="diagCard" hidden><h2>인식 화면 (진단)</h2><img id="diagImg" alt="카톤 인식 진단 화면" style="width:100%;border-radius:8px"><p class="note" id="diagTxt"></p></div>
 
 <div class="metrics">
   <div><small>검사</small><strong id="mCnt">0장</strong></div>
@@ -86,7 +89,7 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
     <div><label for="saved">저장된 기준</label><select id="saved"><option value="">(없음)</option></select></div>
     <div style="display:flex;align-items:flex-end;gap:6px"><button class="ghost" id="loadBtn" type="button">불러오기</button><button class="ghost" id="delBtn" type="button">삭제</button></div>
   </div>
-  <p class="note">순서: 카메라 켜기 → 양품 카톤을 놓고 <b>골든 샘플 등록</b> → 이후 카톤을 놓을 때마다 자동 판정. 양품인데 NG가 나오면 그 카톤이 놓인 상태에서 <b>양품으로 추가</b>를 누르면 기준이 보강됩니다.</p>
+  <p class="note">순서: 카메라 켜기 → 양품 카톤을 놓고 <b>골든 샘플 등록</b>(누르는 순간 촬영) → 이후 카톤을 놓을 때마다 자동 판정. 자동 판정이 안 되면 <b>지금 판정</b>(또는 Enter 키), 원인은 <b>인식 확인</b>으로 볼 수 있습니다. 양품인데 NG가 나오면 그 카톤이 놓인 상태에서 <b>양품으로 추가</b>를 누르면 기준이 보강됩니다.</p>
 </div>
 
 <div class="card" id="photoCard">
@@ -144,7 +147,9 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
 {
 const $ = s => document.querySelector(s);
 const sig = $('#sig'), sigBig = $('#sigBig'), sigTxt = $('#sigTxt'), vid = $('#vid'), ov = $('#ov'), hint = $('#hint');
-let cv = null, master = null, stream = null, running = false, busy = false, armGold = false, lastInsp = null, liveT0 = 0;
+let cv = null, master = null, stream = null, running = false, busy = false, lastInsp = null, liveT0 = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function errMsg(e) { if (typeof e === 'number') return `OpenCV 내부 오류(${e}) — 메모리 부족일 수 있으니 판정 기준의 보정 해상도를 6으로 낮춰 보세요`; return (e && e.message) || String(e); }
 const results = [];
 const STEP = ['화면 고정', '외곽 찾기', '방향·위치 맞춤', '보정 이미지', '불량 비교'];
 const KIND = { D: '어두워짐', B: '밝아짐', C: '색 차이' };
@@ -194,28 +199,41 @@ function trigUpdate(src, vw, vh, bg) {
   const w = 192, h = Math.max(1, Math.round(192 * vh / vw));
   if (trig.c.width !== w || trig.c.height !== h) { trig.c.width = w; trig.c.height = h; trig.prev = null; }
   trig.ctx.drawImage(src, 0, 0, w, h);
-  const d = trig.ctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
-  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
+  const d = trig.ctx.getImageData(0, 0, w, h).data, n = w * h, g = new Uint8Array(n), fg = new Uint8Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) g[i] = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
   const { up, thr } = bgThreshold(g, w, h, bg);
-  let fg = 0, bfg = 0, bn = 0, diff = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, f = up ? g[i] > thr : g[i] < thr; if (f) fg++;
-    if (y < 2 || y >= h - 2 || x < 2 || x >= w - 2) { bn++; if (f) bfg++; }
-    if (trig.prev) diff += Math.abs(g[i] - trig.prev[i]);
+  let diff = 0;
+  for (let i = 0; i < n; i++) { fg[i] = (up ? g[i] > thr : g[i] < thr) ? 1 : 0; if (trig.prev) diff += Math.abs(g[i] - trig.prev[i]); }
+  // 덩어리별로 나눠서, 화면 가장자리에 닿지 않는 가장 큰 덩어리를 카톤으로 봄 (가장자리의 거치대·케이블·테이프는 무시)
+  const lbl = new Int32Array(n), stk = new Int32Array(n); let carton = 0, edgeBig = 0, nl = 0;
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!fg[s0] || lbl[s0]) continue;
+    nl++; let sp = 0, area = 0, touch = false; stk[sp++] = s0; lbl[s0] = nl;
+    while (sp) {
+      const i = stk[--sp], x = i % w, y = (i / w) | 0; area++;
+      if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) touch = true;
+      if (x > 0 && fg[i - 1] && !lbl[i - 1]) { lbl[i - 1] = nl; stk[sp++] = i - 1; }
+      if (x < w - 1 && fg[i + 1] && !lbl[i + 1]) { lbl[i + 1] = nl; stk[sp++] = i + 1; }
+      if (y > 0 && fg[i - w] && !lbl[i - w]) { lbl[i - w] = nl; stk[sp++] = i - w; }
+      if (y < h - 1 && fg[i + w] && !lbl[i + w]) { lbl[i + w] = nl; stk[sp++] = i + w; }
+    }
+    const fr = area / n; if (touch) edgeBig = Math.max(edgeBig, fr); else carton = Math.max(carton, fr);
   }
-  const frac = fg / g.length, bfrac = bfg / bn; diff = trig.prev ? diff / g.length : 99; trig.prev = g;
+  diff = trig.prev ? diff / n : 99; trig.prev = g;
   trig.hist.push(diff); if (trig.hist.length > 45) trig.hist.shift();
   const still = diff < Math.max(1.5, 2.5 * Math.min(...trig.hist));
-  const mad = f => { let s = 0; for (let i = 0; i < g.length; i++) s += Math.abs(g[i] - f[i]); return s / g.length; };
-  trig.present = frac > 0.04 && bfrac < 0.01;
+  const mad = f => { let t = 0; for (let i = 0; i < n; i++) t += Math.abs(g[i] - f[i]); return t / n; };
+  trig.present = carton > 0.04;
+  trig.why = trig.present ? (still ? '카톤 인식 — 판정 준비' : '움직임 감지 — 멈추면 판정') : edgeBig > 0.04 ? '카톤이나 손이 화면 가장자리에 닿아 있음' : '카톤이 안 보임 — 배경과 구분되는지 「인식 확인」';
   if (trig.state === 'placed') {
-    if (frac < 0.02 || bfrac > 0.01 || mad(trig.ref) > 8) { trig.state = 'wait'; trig.stable = 0; return 'removed'; }
+    if (!trig.present || mad(trig.ref) > 8) { trig.state = 'wait'; trig.stable = 0; return 'removed'; } // 치움·손이 닿음·장면 변화
     return null;
   }
   if (trig.present && still) { if (++trig.stable >= 4) { trig.stable = 0; trig.state = 'placed'; trig.ref = g; return 'trigger'; } }
   else trig.stable = 0;
   return null;
 }
+function trigMarkPlaced() { if (!vid.videoWidth) return; trigUpdate(vid, vid.videoWidth, vid.videoHeight, S().bg); trig.state = 'placed'; trig.ref = trig.prev; trig.stable = 0; } // 지금 놓인 카톤은 다시 검사하지 않음
 
 /* ---------- 카톤 외곽 → 꼭짓점 ---------- */
 const detCv = document.createElement('canvas'), detCtx = detCv.getContext('2d', { willReadFrequently: true });
@@ -561,20 +579,38 @@ function showResult(r, snapMs, label) {
 /* ---------- 실시간 루프 ---------- */
 const nextFrame = () => new Promise(r => ('requestVideoFrameCallback' in vid) ? vid.requestVideoFrameCallback(() => r()) : requestAnimationFrame(() => r()));
 async function onPlaced() {
+  if (!master) { setSig('', '대기', '카톤 인식됨 — 양품이면 「골든 샘플 등록」을 누르세요 (누르는 순간 촬영)'); return; }
+  await inspectNow();
+}
+async function inspectNow() {
   const vw = vid.videoWidth, vh = vid.videoHeight;
-  if (armGold) {
-    setSig('busy', '등록', '골든 샘플 촬영 중 — 움직이지 마세요'); await tick();
-    const frames = []; try { for (let k = 0; k < 5; k++) { frames.push(await createImageBitmap(vid)); await nextFrame(); } await registerGold(frames, vw, vh, ($('#pname').value || '품목1').trim()); armGold = false; $('#goldBtn').textContent = '골든 샘플 다시 등록'; }
-    catch (e) { setSig('ng', '실패', '골든 샘플 등록 실패: ' + (e.message || e) + ' — 카톤 전체가 보이게 놓고 다시 누르세요'); trigReset(); }
-    finally { frames.forEach(f => f.close()); }
-    return;
-  }
-  if (!master) { setSig('', '대기', '카톤이 보입니다 — 양품을 놓고 「골든 샘플 등록」을 누르세요'); return; }
   setSig('busy', '검사', '판정 중…'); await tick();
   const t0 = now(), snap = await createImageBitmap(vid), snapMs = now() - t0;
   try { const r = inspect(snap, vw, vh); drawOverlay(r); showResult(r, snapMs); }
-  catch (e) { setSig('ng', '확인', '카톤을 인식하지 못했습니다: ' + (e.message || e)); }
+  catch (e) { setSig('ng', '확인', '카톤을 인식하지 못했습니다: ' + errMsg(e)); showDiag(snap, vw, vh); }
   finally { snap.close(); }
+}
+async function manualInspect() {
+  if (!running || !master) return;
+  for (let k = 0; busy && k < 60; k++) await sleep(50);
+  busy = true; try { await inspectNow(); trigMarkPlaced(); } finally { busy = false; }
+}
+function showDiag(src, vw, vh) { // 프로그램이 카톤으로 본 영역(빨강)과 찾은 외곽(초록)
+  try {
+    const DW = 640, DH = Math.round(vh * DW / vw), c = document.createElement('canvas'); c.width = DW; c.height = DH;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, DW, DH);
+    const id = x.getImageData(0, 0, DW, DH), d = id.data, g = new Uint8Array(DW * DH);
+    for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
+    const { up, thr } = bgThreshold(g, DW, DH, S().bg);
+    for (let i = 0, j = 0; i < g.length; i++, j += 4) if (up ? g[i] > thr : g[i] < thr) { d[j] = Math.min(255, d[j] * 0.5 + 128); d[j + 1] *= 0.5; d[j + 2] *= 0.5; }
+    x.putImageData(id, 0, 0);
+    let msg;
+    try { const { C } = findCarton(src, vw, vh, S().bg), sc = DW / vw; x.strokeStyle = '#00e676'; x.lineWidth = 3; x.beginPath(); C.forEach((p, i) => i ? x.lineTo(p[0] * sc, p[1] * sc) : x.moveTo(p[0] * sc, p[1] * sc)); x.closePath(); x.stroke(); msg = '초록 선 = 찾은 카톤 외곽 (정상).'; }
+    catch (e) { msg = '카톤 외곽을 찾지 못했습니다: ' + errMsg(e) + '.'; }
+    $('#diagImg').src = c.toDataURL('image/jpeg', 0.8);
+    $('#diagTxt').textContent = msg + ' 빨간색 = 카톤으로 본 영역입니다. 카톤 전체만 빨갛고 배경은 빨갛지 않아야 정상입니다. 배경까지 빨가면 배경을 더 어둡게(또는 판정 기준 > 배경 변경), 카톤 일부가 빠지면 조명을 밝게 하세요.';
+    $('#diagCard').hidden = false; $('#diagCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) { }
 }
 function loop() {
   if (!running) return;
@@ -582,8 +618,8 @@ function loop() {
   if (busy || !vid.videoWidth) return next();
   const ev = trigUpdate(vid, vid.videoWidth, vid.videoHeight, S().bg);
   if (ev === 'trigger') { busy = true; onPlaced().finally(() => { busy = false; next(); }); return; }
-  if (ev === 'removed') { drawOverlay(null); if (master && !armGold) { const r = results[results.length - 1]; setSig('', '대기', (r ? `직전 #${r.idx}: ${r.verdict} — ` : '') + '다음 카톤을 놓으세요'); } hint.textContent = '카톤을 놓으면 자동 판정'; }
-  else if (trig.state !== 'placed') hint.textContent = trig.present ? '카톤 인식 — 손을 빼고 멈추면 판정' : (master ? '카톤을 놓으면 자동 판정' : '양품을 놓고 「골든 샘플 등록」');
+  if (ev === 'removed') { drawOverlay(null); if (master) { const r = results[results.length - 1]; setSig('', '대기', (r ? `직전 #${r.idx}: ${r.verdict} — ` : '') + '다음 카톤을 놓으세요'); } hint.textContent = '카톤을 놓으면 자동 판정'; }
+  else if (trig.state !== 'placed') hint.textContent = trig.why + (master ? '' : ' · 골든 샘플 미등록');
   next();
 }
 
@@ -607,7 +643,7 @@ async function startCam() {
   if (vid.videoWidth < 3000) log(`카메라가 ${vid.videoWidth}×${vid.videoHeight}로 열렸습니다. 4K가 아니면 0.3mm 불량 검출이 어려울 수 있습니다 (카메라 설정에서 다른 카메라를 골라 보세요).`);
   try { const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'), sel = $('#camSel'), cur = sel.value; sel.innerHTML = '<option value="">후면 기본</option>'; ds.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || `카메라 ${i + 1}`; sel.append(o); }); sel.value = cur; } catch (e) { }
   try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { }
-  $('#lockBtn').disabled = false; $('#torchBtn').disabled = !caps.torch; $('#goldBtn').disabled = false; $('#camBtn').textContent = '카메라 다시 켜기';
+  $('#lockBtn').disabled = false; $('#torchBtn').disabled = !caps.torch; $('#goldBtn').disabled = false; $('#nowBtn').disabled = false; $('#diagBtn').disabled = false; $('#camBtn').textContent = '카메라 다시 켜기';
   trigReset(); running = true; liveT0 = now();
   setSig('', '대기', master ? `'${master.name}' 기준으로 대기 — 카톤을 놓으면 자동 판정` : '양품 카톤을 놓고 「골든 샘플 등록」을 누르세요');
   loop();
@@ -615,11 +651,22 @@ async function startCam() {
 function camFail(msg) { $('#camInfo').textContent = msg; setSig('', '안내', msg); $('#photoCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 function stopCam() { running = false; if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } }
 $('#camBtn').addEventListener('click', startCam);
-$('#goldBtn').addEventListener('click', () => {
-  armGold = true; $('#addBtn').disabled = true;
-  if (trig.state === 'placed' && !busy) { busy = true; onPlaced().finally(() => { busy = false; }); } // 이미 놓여 있으면 바로 등록
-  else setSig('busy', '등록', '골든 샘플(양품)을 놓고 손을 빼세요 — 멈추면 등록합니다');
+$('#goldBtn').addEventListener('click', async () => {
+  if (!running || !vid.videoWidth || !cv) return;
+  for (let k = 0; busy && k < 60; k++) await sleep(50);
+  busy = true; $('#addBtn').disabled = true;
+  const vw = vid.videoWidth, vh = vid.videoHeight, frames = [];
+  setSig('busy', '등록', '골든 샘플 촬영 중 — 움직이지 마세요'); await tick();
+  try {
+    for (let k = 0; k < 3; k++) { frames.push(await createImageBitmap(vid)); if (k < 2) await nextFrame(); } // 연속 3프레임(약 0.1초) 평균
+    await registerGold(frames, vw, vh, ($('#pname').value || '품목1').trim());
+    $('#goldBtn').textContent = '골든 샘플 다시 등록'; $('#diagCard').hidden = true; trigMarkPlaced();
+  } catch (e) { setSig('ng', '실패', '골든 샘플 등록 실패: ' + errMsg(e) + ' — 아래 「인식 화면」을 확인하세요'); if (frames[0]) showDiag(frames[0], vw, vh); }
+  finally { frames.forEach(f => f.close()); busy = false; }
 });
+$('#nowBtn').addEventListener('click', manualInspect);
+$('#diagBtn').addEventListener('click', () => { if (vid.videoWidth && cv) showDiag(vid, vid.videoWidth, vid.videoHeight); });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); manualInspect(); } }); // 블루투스 리모컨·풋스위치(Enter/Space)용
 $('#addBtn').addEventListener('click', addGood);
 $('#lockBtn').addEventListener('click', async () => {
   const tr = stream && stream.getVideoTracks()[0]; if (!tr) return;
@@ -638,13 +685,13 @@ $('#pGold').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || !cv) return;
   setSig('busy', '등록', '골든 샘플 사진 처리 중…'); await tick();
   const bm = await photoBitmap(f);
-  try { await registerGold([bm], bm.width, bm.height, ($('#pname').value || '품목1').trim()); } catch (er) { setSig('ng', '실패', '골든 샘플 등록 실패: ' + (er.message || er)); } finally { bm.close(); }
+  try { await registerGold([bm], bm.width, bm.height, ($('#pname').value || '품목1').trim()); $('#diagCard').hidden = true; } catch (er) { setSig('ng', '실패', '골든 샘플 등록 실패: ' + errMsg(er) + ' — 아래 「인식 화면」을 확인하세요'); showDiag(bm, bm.width, bm.height); } finally { bm.close(); }
 });
 $('#pTest').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || !master) return;
   setSig('busy', '검사', '판정 중…'); await tick();
   const t0 = now(), bm = await photoBitmap(f), snapMs = now() - t0;
-  try { showResult(inspect(bm, bm.width, bm.height), snapMs, '(사진)'); } catch (er) { setSig('ng', '확인', '카톤을 인식하지 못했습니다: ' + (er.message || er)); } finally { bm.close(); }
+  try { showResult(inspect(bm, bm.width, bm.height), snapMs, '(사진)'); } catch (er) { setSig('ng', '확인', '카톤을 인식하지 못했습니다: ' + errMsg(er)); showDiag(bm, bm.width, bm.height); } finally { bm.close(); }
 });
 
 /* ---------- 기타 ---------- */
@@ -653,6 +700,7 @@ $('#copyBtn').addEventListener('click', async () => {
   const rows = [['번호', '시각', '판정', '사유', '인쇄밀림(mm)', '불량수', '불량상세', '처리(ms)', '양품추가']].concat(results.map(r => [r.idx, r.time, r.verdict, r.reasons.join('·'), r.shift.toFixed(2), r.defects.length, r.defects.map(d => `${KIND[d.kind]} ${d.size.toFixed(1)}mm @(${d.cx.toFixed(1)},${d.cy.toFixed(1)})`).join(' / '), Math.round(r.total), r.added ? 'Y' : '']));
   try { await navigator.clipboard.writeText(rows.map(r => r.join('\t')).join('\n')); $('#copyMsg').textContent = '복사했습니다.'; } catch (e) { $('#copyMsg').textContent = '이 화면에서는 복사가 막혔습니다.'; }
 });
+window.__heap = () => (cv && cv.HEAPU8 ? cv.HEAPU8.length : -1);
 window.__state = () => ({ n: results.length, rows: results.map(r => ({ v: r.verdict, shift: +r.shift.toFixed(3), d: r.defects.map(d => [d.kind, +d.size.toFixed(2), +d.cx.toFixed(1), +d.cy.toFixed(1)]), ms: Math.round(r.total) })), gold: master && master.stack.length, sig: sigTxt.textContent });
 window.__cvLoaded = async () => {
   let c = window.cv;
