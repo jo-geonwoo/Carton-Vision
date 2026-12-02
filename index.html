@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카톤 실시간 검사</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 검사대 옆 계기판 — 짧고 단호한 상태 표시
+   IDEA: 검사대 신호등 + 검사 기록지
+   PICTURE: 첫 화면 위쪽의 큰 판정 신호판과 실시간 카메라 화면(불량 위치 표시)
+   COLOUR and TYPE: 흰 바탕·검정 글씨, 신호 초록·빨강만 강조 / IBM Plex Sans KR
+   LAYOUT: 휴대폰 한 열 — 신호판, 카메라, 버튼, 기록 */
+:root{color-scheme:light dark;--bg:light-dark(#f5f5f2,#111312);--card:light-dark(#ffffff,#1a1d1b);--ink:light-dark(#151715,#ececE8);--mute:light-dark(#5d625d,#a3a8a2);--line:light-dark(#dcddd6,#2c302d);--ok:#12823b;--ng:#cf1f1d;--busy:#b7791f;--idle:light-dark(#2b2f2c,#3a3f3b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:0 auto;padding:10px max(3vw,10px) 48px}
+h1{font-size:clamp(20px,5vw,28px);line-height:1.1;margin:2px 0 8px}
+#sig{border-radius:14px;padding:12px 16px;color:#fff;background:var(--idle);display:flex;gap:14px;align-items:center;min-height:92px;transition:background .12s}
+#sig b{font-size:clamp(44px,14vw,72px);line-height:1;font-weight:600}
+#sig span{font-size:15px;opacity:.95}
+#sig.ok{background:var(--ok)}#sig.ng{background:var(--ng)}#sig.busy{background:var(--busy)}
+.cam{position:relative;margin:10px 0;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cam .hint{position:absolute;left:10px;bottom:8px;right:10px;color:#fff;font-size:14px;text-shadow:0 1px 2px #000}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+button,label.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 16px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);font:600 15px/1 inherit;cursor:pointer}
+button.ghost,label.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+label.btn input{display:none}
+button:disabled,label.btn.off{opacity:.4;pointer-events:none}
+:focus-visible{outline:3px solid #3a7bd5;outline-offset:2px}
+input[type=number],input[type=text],select{font:16px inherit;width:100%;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.grid label{font-size:13px;color:var(--mute)}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.metrics div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+.metrics small{display:block;color:var(--mute);font-size:13px}
+.metrics strong{font-size:clamp(20px,5vw,26px);white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px}
+.card h2{font-size:16px;margin:0 0 6px}
+.note{font-size:14px;color:var(--mute);margin:4px 0}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px}
+summary{cursor:pointer;font-weight:600;min-height:30px}
+#camInfo{font-size:13px;white-space:pre-wrap;color:var(--mute);margin:6px 0 0}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+th,td{padding:6px 5px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+td.n{text-align:right;white-space:nowrap}
+td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-rendering:pixelated;border:1px solid var(--line)}
+.tag{font-weight:600}.tag.OK{color:var(--ok)}.tag.NG{color:var(--ng)}
+#gold img{max-width:100%;border-radius:8px;margin-top:6px}
+.scroll{overflow-x:auto}
+@media(max-width:700px){.grid,.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:6px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:5.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;color:var(--mute)}.stack td:empty{display:none}td.n{text-align:start}}
+@media(prefers-reduced-motion:reduce){#sig{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+<h1>카톤 실시간 검사 — 골든 샘플 1장</h1>
+<div id="sig" role="status" aria-live="polite"><b id="sigBig">준비</b><span id="sigTxt">검사 도구(약 11MB)를 불러오는 중…</span></div>
+
+<div class="cam" id="camBox"><video id="vid" muted playsinline autoplay></video><canvas id="ov"></canvas><div class="hint" id="hint">카메라를 켜 주세요</div></div>
+
+<div class="row">
+  <button id="camBtn" type="button" disabled>카메라 켜기</button>
+  <button id="goldBtn" type="button" disabled>골든 샘플 등록</button>
+  <button class="ghost" id="addBtn" type="button" disabled>방금 카톤을 양품으로 추가</button>
+</div>
+
+<div class="metrics">
+  <div><small>검사</small><strong id="mCnt">0장</strong></div>
+  <div><small>처리 시간 평균 / 최대</small><strong id="mTime">–</strong></div>
+  <div><small>촬영 해상도</small><strong id="mRes">–</strong></div>
+  <div><small>기준</small><strong id="mGold">없음</strong></div>
+</div>
+
+<div class="card">
+  <h2>품목 · 카톤 크기</h2>
+  <div class="grid">
+    <div><label for="pname">품목명 (기준 저장 이름)</label><input id="pname" type="text" value="품목1" maxlength="40"></div>
+    <div><label for="wmm">카톤 긴 변 (mm, 자로 측정)</label><input id="wmm" type="number" min="20" max="600" step="0.5" value="180"></div>
+    <div><label for="saved">저장된 기준</label><select id="saved"><option value="">(없음)</option></select></div>
+    <div style="display:flex;align-items:flex-end;gap:6px"><button class="ghost" id="loadBtn" type="button">불러오기</button><button class="ghost" id="delBtn" type="button">삭제</button></div>
+  </div>
+  <p class="note">순서: 카메라 켜기 → 양품 카톤을 놓고 <b>골든 샘플 등록</b> → 이후 카톤을 놓을 때마다 자동 판정. 양품인데 NG가 나오면 그 카톤이 놓인 상태에서 <b>양품으로 추가</b>를 누르면 기준이 보강됩니다.</p>
+</div>
+
+<div class="card" id="photoCard">
+  <h2>사진 모드 (실시간 카메라를 쓸 수 없는 화면용)</h2>
+  <p class="note">Claude 화면 안에서는 보안상 실시간 카메라가 막혀 있습니다. 이 버튼은 휴대폰 카메라 앱으로 한 장씩 찍어 바로 판정합니다.</p>
+  <div class="row">
+    <label class="btn ghost off" id="pGoldBtn">골든 샘플 사진<input id="pGold" type="file" accept="image/*" capture="environment"></label>
+    <label class="btn off" id="pTestBtn">검사 사진 찍기<input id="pTest" type="file" accept="image/*" capture="environment"></label>
+  </div>
+</div>
+
+<details open><summary>검사 기록</summary>
+  <div class="row"><button class="ghost" id="copyBtn" type="button">기록 복사 (엑셀 붙여넣기용)</button><span id="copyMsg" class="note"></span></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>시각</th><th>판정</th><th>인쇄 밀림</th><th>불량</th><th>처리</th><th>불량 확대</th></tr></thead><tbody id="tbody"></tbody></table></div>
+</details>
+
+<details><summary>골든 샘플 (보정된 기준 이미지)</summary><div id="gold"><p class="note">등록하면 표시됩니다.</p></div></details>
+
+<details><summary>카메라 설정</summary>
+  <div class="grid">
+    <div><label for="resSel">요청 해상도</label><select id="resSel"><option value="3840x2160">4K (3840×2160)</option><option value="2560x1440">2560×1440</option><option value="1920x1080">1080p</option></select></div>
+    <div><label for="camSel">카메라</label><select id="camSel"><option value="">후면 기본</option></select></div>
+    <div style="display:flex;align-items:flex-end"><button class="ghost" id="lockBtn" type="button" disabled>노출·색·초점 고정</button></div>
+    <div style="display:flex;align-items:flex-end"><button class="ghost" id="torchBtn" type="button" disabled>플래시 켜기/끄기</button></div>
+  </div>
+  <div id="camInfo"></div>
+</details>
+
+<details><summary>판정 기준</summary>
+  <div class="grid">
+    <div><label for="thrL">밝기 차이 기준</label><input id="thrL" type="number" value="15" step="1"></div>
+    <div><label for="thrAB">색 차이 기준</label><input id="thrAB" type="number" value="10" step="1"></div>
+    <div><label for="thrBl">옅은 얼룩·누락 기준</label><input id="thrBl" type="number" value="6" step="0.5"></div>
+    <div><label for="minMm">최소 불량 크기 (mm)</label><input id="minMm" type="number" value="0.3" step="0.1"></div>
+    <div><label for="shiftTol">인쇄 밀림 허용 (mm, 예시)</label><input id="shiftTol" type="number" value="0.5" step="0.1"></div>
+    <div><label for="ppm">보정 해상도 (px/mm)</label><select id="ppm"><option value="0">자동 (최대 8)</option><option>6</option><option>8</option><option>10</option></select></div>
+    <div><label for="bgSel">배경</label><select id="bgSel"><option value="dark">어두운 배경</option><option value="light">밝은 배경</option></select></div>
+    <div><label for="snd">소리·진동</label><select id="snd"><option value="1">켬</option><option value="0">끔</option></select></div>
+  </div>
+  <p class="note">기준값을 낮추면 더 민감해집니다. 바꾸면 바로 적용됩니다. 인쇄 밀림 허용값은 예시이므로 Owner 사양 공차를 확인해 넣으세요.</p>
+</details>
+
+<details><summary>촬영 방법</summary>
+  <ol style="margin:6px 0 0;padding-left:1.3em;font-size:15px">
+    <li>휴대폰을 거치대에 고정해 위에서 수직으로 비춥니다. 카톤 전체와 여백이 화면에 들어오게 합니다.</li>
+    <li>어두운 무광 배경 위에 카톤을 놓고, 조명은 고정합니다.</li>
+    <li>카톤을 놓고 손을 화면 밖으로 빼면 0.2초 뒤 자동 판정합니다. 카톤을 치우면 다음 카톤을 기다립니다.</li>
+    <li>골든 샘플은 흠이 없는 양품으로 등록하세요. 품목명으로 저장되어 다음에 불러올 수 있습니다.</li>
+  </ol>
+</details>
+<p class="note" id="log"></p>
+</main>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const sig = $('#sig'), sigBig = $('#sigBig'), sigTxt = $('#sigTxt'), vid = $('#vid'), ov = $('#ov'), hint = $('#hint');
+let cv = null, master = null, stream = null, running = false, busy = false, armGold = false, lastInsp = null, liveT0 = 0;
+const results = [];
+const STEP = ['화면 고정', '외곽 찾기', '방향·위치 맞춤', '보정 이미지', '불량 비교'];
+const KIND = { D: '어두워짐', B: '밝아짐', C: '색 차이' };
+function setSig(cls, big, txt) { sig.className = cls; sigBig.textContent = big; sigTxt.textContent = txt; }
+function log(t) { $('#log').textContent = t; }
+function S() {
+  const n = id => parseFloat($(id).value);
+  return { widthMm: n('#wmm'), ppmSel: n('#ppm'), thrL: n('#thrL'), thrAB: n('#thrAB'), thrBl: n('#thrBl'), kStd: 3, tolPx: 2,
+    minMm: n('#minMm'), shiftTol: n('#shiftTol'), border: 1.5, bg: $('#bgSel').value };
+}
+const now = () => performance.now();
+const tick = () => new Promise(r => setTimeout(r, 0));
+// 입력값 기억 (이 브라우저에만)
+const KEEP = ['#pname', '#wmm', '#thrL', '#thrAB', '#thrBl', '#minMm', '#shiftTol', '#ppm', '#bgSel', '#snd', '#resSel'];
+try { const sv = JSON.parse(localStorage.getItem('carton-live-settings') || '{}'); KEEP.forEach(k => { if (sv[k] != null) $(k).value = sv[k]; }); } catch (e) { }
+KEEP.forEach(k => $(k).addEventListener('change', () => { try { const o = {}; KEEP.forEach(x => o[x] = $(x).value); localStorage.setItem('carton-live-settings', JSON.stringify(o)); } catch (e) { } }));
+
+/* ---------- 행렬 도우미 (3x3) ---------- */
+const mul = (A, B) => A.map(r => [0, 1, 2].map(j => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
+const T = (tx, ty) => [[1, 0, tx], [0, 1, ty], [0, 0, 1]];
+const Sc = s => [[s, 0, 0], [0, s, 0], [0, 0, 1]];
+function inv3(m) {
+  const [a, b, c] = m[0], [d, e, f] = m[1], [g, h, k] = m[2];
+  const A = e * k - f * h, B = -(d * k - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+  return [[A / det, -(b * k - c * h) / det, (b * f - c * e) / det], [B / det, (a * k - c * g) / det, -(a * f - c * d) / det], [C / det, -(a * h - b * g) / det, (a * e - b * d) / det]];
+}
+function affineLS(src, dst) {
+  const X = src.map(p => [p[0], p[1], 1]);
+  const XtX = [0, 1, 2].map(i => [0, 1, 2].map(j => X.reduce((s, r) => s + r[i] * r[j], 0))), Xi = inv3(XtX);
+  const row = k => { const v = [0, 1, 2].map(i => X.reduce((s, r, n) => s + r[i] * dst[n][k], 0)); return [0, 1, 2].map(i => Xi[i][0] * v[0] + Xi[i][1] * v[1] + Xi[i][2] * v[2]); };
+  return [row(0), row(1), [0, 0, 1]];
+}
+const apply = (M, x, y) => [M[0][0] * x + M[0][1] * y + M[0][2], M[1][0] * x + M[1][1] * y + M[1][2]];
+
+/* ---------- 카톤 인식 (놓이고 멈추면) ---------- */
+const trig = { c: document.createElement('canvas'), prev: null, state: 'empty', stable: 0, hist: [], ref: null };
+trig.ctx = trig.c.getContext('2d', { willReadFrequently: true });
+function bgThreshold(g, w, h, bg) {
+  const b = []; for (let x = 0; x < w; x += 2) b.push(g[x], g[(h - 1) * w + x]); for (let y = 0; y < h; y += 2) b.push(g[y * w], g[y * w + w - 1]);
+  b.sort((p, q) => p - q); const bgv = b[b.length >> 1];
+  const hist = new Uint32Array(256); for (let i = 0; i < g.length; i++) hist[g[i]]++;
+  let acc = 0, p1 = 0, p99 = 255; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc < g.length * 0.01) p1 = v; if (acc < g.length * 0.99) p99 = v; }
+  return bg === 'dark' ? { up: true, thr: bgv + Math.max(20, 0.12 * (p99 - bgv)) } : { up: false, thr: bgv - Math.max(20, 0.12 * (bgv - p1)) };
+}
+function trigReset() { Object.assign(trig, { state: 'empty', stable: 0, prev: null, hist: [], ref: null }); }
+function trigUpdate(src, vw, vh, bg) {
+  const w = 192, h = Math.max(1, Math.round(192 * vh / vw));
+  if (trig.c.width !== w || trig.c.height !== h) { trig.c.width = w; trig.c.height = h; trig.prev = null; }
+  trig.ctx.drawImage(src, 0, 0, w, h);
+  const d = trig.ctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
+  const { up, thr } = bgThreshold(g, w, h, bg);
+  let fg = 0, bfg = 0, bn = 0, diff = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, f = up ? g[i] > thr : g[i] < thr; if (f) fg++;
+    if (y < 2 || y >= h - 2 || x < 2 || x >= w - 2) { bn++; if (f) bfg++; }
+    if (trig.prev) diff += Math.abs(g[i] - trig.prev[i]);
+  }
+  const frac = fg / g.length, bfrac = bfg / bn; diff = trig.prev ? diff / g.length : 99; trig.prev = g;
+  trig.hist.push(diff); if (trig.hist.length > 45) trig.hist.shift();
+  const still = diff < Math.max(1.5, 2.5 * Math.min(...trig.hist));
+  const mad = f => { let s = 0; for (let i = 0; i < g.length; i++) s += Math.abs(g[i] - f[i]); return s / g.length; };
+  trig.present = frac > 0.04 && bfrac < 0.01;
+  if (trig.state === 'placed') {
+    if (frac < 0.02 || bfrac > 0.01 || mad(trig.ref) > 8) { trig.state = 'wait'; trig.stable = 0; return 'removed'; }
+    return null;
+  }
+  if (trig.present && still) { if (++trig.stable >= 4) { trig.stable = 0; trig.state = 'placed'; trig.ref = g; return 'trigger'; } }
+  else trig.stable = 0;
+  return null;
+}
+
+/* ---------- 카톤 외곽 → 꼭짓점 ---------- */
+const detCv = document.createElement('canvas'), detCtx = detCv.getContext('2d', { willReadFrequently: true });
+function orderCW(pts) {
+  const cx = pts.reduce((s, p) => s + p[0], 0) / 4, cy = pts.reduce((s, p) => s + p[1], 0) / 4;
+  pts = pts.slice().sort((p, q) => Math.atan2(p[1] - cy, p[0] - cx) - Math.atan2(q[1] - cy, q[0] - cx));
+  let k = 0; pts.forEach((p, i) => { if (p[0] + p[1] < pts[k][0] + pts[k][1]) k = i; });
+  return pts.slice(k).concat(pts.slice(0, k));
+}
+function fitLineTLS(P) {
+  let mx = 0, my = 0; for (const p of P) { mx += p[0]; my += p[1]; } mx /= P.length; my /= P.length;
+  let sxx = 0, sxy = 0, syy = 0; for (const p of P) { const dx = p[0] - mx, dy = p[1] - my; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy); return { p: [mx, my], d: [Math.cos(th), Math.sin(th)] };
+}
+function refineByLines(cpts, C) {
+  const lines = [];
+  for (let i = 0; i < 4; i++) {
+    const p = C[i], q = C[(i + 1) % 4], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 10) return C;
+    const u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], n = [-u[1], u[0]], tol = Math.max(3, 0.02 * L);
+    const sel = cpts.filter(c => { const rx = c[0] - p[0], ry = c[1] - p[1], t = rx * u[0] + ry * u[1]; return t > 0.12 * L && t < 0.88 * L && Math.abs(rx * n[0] + ry * n[1]) < tol; });
+    if (sel.length < 20) return C;
+    let ln = fitLineTLS(sel); const nn = [-ln.d[1], ln.d[0]];
+    const sel2 = sel.filter(c => Math.abs((c[0] - ln.p[0]) * nn[0] + (c[1] - ln.p[1]) * nn[1]) < 1.5);
+    if (sel2.length > 20) ln = fitLineTLS(sel2);
+    lines.push(ln);
+  }
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    const a = lines[(i + 3) % 4], b = lines[i], det = a.d[0] * -b.d[1] - -b.d[0] * a.d[1];
+    if (Math.abs(det) < 1e-6) return C;
+    const rx = b.p[0] - a.p[0], ry = b.p[1] - a.p[1], t = (rx * -b.d[1] - -b.d[0] * ry) / det;
+    out.push([a.p[0] + t * a.d[0], a.p[1] + t * a.d[1]]);
+  }
+  return out;
+}
+function findCarton(src, vw, vh, bg) {
+  const DW = Math.min(1280, vw), DH = Math.round(vh * DW / vw), s = DW / vw;
+  detCv.width = DW; detCv.height = DH; detCtx.drawImage(src, 0, 0, DW, DH);
+  const img = cv.matFromImageData(detCtx.getImageData(0, 0, DW, DH)), g = new cv.Mat(), bin = new cv.Mat();
+  const k5 = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(5, 5)), k15 = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(15, 15));
+  const cs = new cv.MatVector(), hier = new cv.Mat(); let hull = null, approx = null;
+  try {
+    cv.cvtColor(img, g, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(g, g, new cv.Size(5, 5), 0);
+    const { up, thr } = bgThreshold(g.data, DW, DH, bg);
+    cv.threshold(g, bin, thr, 255, up ? cv.THRESH_BINARY : cv.THRESH_BINARY_INV);
+    cv.morphologyEx(bin, bin, cv.MORPH_OPEN, k5); cv.morphologyEx(bin, bin, cv.MORPH_CLOSE, k15);
+    cv.findContours(bin, cs, hier, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
+    let best = -1, ba = 0; for (let i = 0; i < cs.size(); i++) { const c = cs.get(i), a = cv.contourArea(c); if (a > ba) { ba = a; best = i; } c.delete(); }
+    if (best < 0 || ba < 0.03 * DW * DH) throw new Error('카톤 외곽을 찾지 못함 (배경과 구분 안 됨)');
+    if (ba > 0.97 * DW * DH) throw new Error('카톤이 화면 끝에 닿음');
+    const c = cs.get(best), d = c.data32S, cpts = []; for (let i = 0; i < d.length; i += 2) cpts.push([d[i], d[i + 1]]);
+    hull = new cv.Mat(); cv.convexHull(c, hull, false, true); approx = new cv.Mat();
+    cv.approxPolyDP(hull, approx, 0.02 * cv.arcLength(hull, true), true);
+    let C;
+    if (approx.rows === 4) { const a = approx.data32S; C = refineByLines(cpts, orderCW([[a[0], a[1]], [a[2], a[3]], [a[4], a[5]], [a[6], a[7]]])); }
+    else C = orderCW(cv.RotatedRect.points(cv.minAreaRect(c)).map(p => [p.x, p.y]));
+    c.delete();
+    C = C.map(p => [(p[0] + 0.5) / s - 0.5, (p[1] + 0.5) / s - 0.5]);
+    let w = Math.hypot(C[1][0] - C[0][0], C[1][1] - C[0][1]), h = Math.hypot(C[3][0] - C[0][0], C[3][1] - C[0][1]);
+    if (h > w) { C = [C[3], C[0], C[1], C[2]];[w, h] = [h, w]; }
+    return { C, w, h };
+  } finally { [img, g, bin, k5, k15, cs, hier, hull, approx].forEach(m => m && m.delete()); }
+}
+
+/* ---------- 보정 이미지 (GPU로 그리기) ---------- */
+const rCv = document.createElement('canvas'), rCtx = rCv.getContext('2d', { willReadFrequently: true });
+function drawRect(src, M, W, H) {
+  rCv.width = W; rCv.height = H; rCtx.setTransform(1, 0, 0, 1, 0, 0); rCtx.clearRect(0, 0, W, H);
+  const K = mul(T(0.5, 0.5), mul(M, T(-0.5, -0.5)));
+  rCtx.imageSmoothingEnabled = true; rCtx.imageSmoothingQuality = 'high';
+  rCtx.setTransform(K[0][0], K[1][0], K[0][1], K[1][1], K[0][2], K[1][2]); rCtx.drawImage(src, 0, 0);
+  return rCtx.getImageData(0, 0, W, H);
+}
+function labOf(imgData, blur) {
+  const m = cv.matFromImageData(imgData), rgb = new cv.Mat(), lab = new cv.Mat();
+  cv.cvtColor(m, rgb, cv.COLOR_RGBA2RGB); if (blur) cv.GaussianBlur(rgb, rgb, new cv.Size(0, 0), 0.7, 0.7);
+  cv.cvtColor(rgb, lab, cv.COLOR_RGB2Lab); m.delete(); rgb.delete(); return lab;
+}
+function lOfLab(lab) { const ch = new cv.MatVector(); cv.split(lab, ch); const L = new cv.Mat(); ch.get(0).convertTo(L, cv.CV_32F); for (let i = 0; i < 3; i++) ch.get(i).delete(); ch.delete(); return L; }
+function innerMask(W, H, b) { const m = new cv.Mat(H, W, cv.CV_8U, new cv.Scalar(0)); if (W > 2 * b && H > 2 * b) { const r = m.roi(new cv.Rect(b, b, W - 2 * b, H - 2 * b)); r.setTo(new cv.Scalar(255)); r.delete(); } return m; }
+function ncc(A, B, mask) {
+  const a = A.data32F, b = B.data32F, m = mask.data; let n = 0, sa = 0, sb = 0;
+  for (let i = 0; i < a.length; i++) if (m[i]) { sa += a[i]; sb += b[i]; n++; }
+  sa /= n; sb /= n; let xy = 0, xx = 0, yy = 0;
+  for (let i = 0; i < a.length; i++) if (m[i]) { const x = a[i] - sa, y = b[i] - sb; xy += x * y; xx += x * x; yy += y * y; }
+  return xy / Math.sqrt(xx * yy + 1e-9);
+}
+
+/* ---------- 한 장 처리: 꼭짓점 → 방향·위치 맞춤 → 보정 Lab ---------- */
+function prepare(snap, vw, vh, ref, st, geo0) {
+  const t = [now()];
+  const { C, w, h } = findCarton(snap, vw, vh, st.bg); t.push(now());
+  let geo = ref ? ref.geo : geo0;
+  if (!geo) {
+    const srcPpm = w / st.widthMm, ppm = st.ppmSel || Math.max(3, Math.min(8, Math.floor(srcPpm * 0.95 * 2) / 2));
+    const hMm = st.widthMm * h / w, r4 = v => 4 * Math.round(v / 4);
+    geo = { ppm, srcPpm, widthMm: st.widthMm, hMm, W: r4(st.widthMm * ppm), H: r4(hMm * ppm), b: Math.round(st.border * ppm) };
+  }
+  const { W, H } = geo, srcPpm = w / geo.widthMm;
+  let M = affineLS(C, [[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1]]);
+  let Wf = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], flipped = false;
+  if (ref) {
+    const W2 = W >> 1, H2 = H >> 1;
+    const labH = labOf(drawRect(snap, mul(Sc(W2 / W), M), W2, H2), false), LH = lOfLab(labH); labH.delete();
+    const LQ = new cv.Mat(); cv.resize(LH, LQ, new cv.Size(ref.LQ.cols, ref.LQ.rows), 0, 0, cv.INTER_AREA);
+    const LQf = new cv.Mat(); cv.flip(LQ, LQf, -1);
+    if (ncc(LQf, ref.LQ, ref.mQ) > ncc(LQ, ref.LQ, ref.mQ)) { flipped = true; M = mul([[-1, 0, W - 1], [0, -1, H - 1], [0, 0, 1]], M); cv.flip(LH, LH, -1); LQf.copyTo(LQ); }
+    LQf.delete();
+    const r = new cv.Mat(); cv.matchTemplate(LQ, ref.tQ, r, cv.TM_CCOEFF_NORMED); const mm = cv.minMaxLoc(r);
+    let dx = mm.maxLoc.x - ref.mgQ, dy = mm.maxLoc.y - ref.mgQ;
+    const px = mm.maxLoc.x, py = mm.maxLoc.y, R = r.data32F, rc = r.cols;
+    if (px > 0 && px < rc - 1) { const l = R[py * rc + px - 1], c = R[py * rc + px], rr = R[py * rc + px + 1], den = l - 2 * c + rr; if (den < 0) dx += 0.5 * (l - rr) / den; }
+    if (py > 0 && py < r.rows - 1) { const u = R[(py - 1) * rc + px], c = R[py * rc + px], dd = R[(py + 1) * rc + px], den = u - 2 * c + dd; if (den < 0) dy += 0.5 * (u - dd) / den; }
+    r.delete(); LQ.delete();
+    const warp = cv.matFromArray(2, 3, cv.CV_32F, [1, 0, dx * 2, 0, 1, dy * 2]);
+    try { cv.findTransformECC(ref.LH, LH, warp, cv.MOTION_EUCLIDEAN, new cv.TermCriteria(cv.TermCriteria_EPS | cv.TermCriteria_COUNT, 50, 1e-5), ref.mH, 5); } catch (e) { /* 대략 위치로 진행 */ }
+    const w6 = Array.from(warp.data32F); LH.delete(); warp.delete(); // 해제 전에 값을 복사
+    Wf = [[w6[0], w6[1], w6[2] * 2], [w6[3], w6[4], w6[5] * 2], [0, 0, 1]];
+    M = mul(inv3(Wf), M);
+  }
+  t.push(now());
+  const full = drawRect(snap, M, W, H); t.push(now());
+  return { lab: labOf(full, true), full, geo, Wf, srcPpm, flipped, t, F: M, C };
+}
+function dispMm(Wf, geo) {
+  const { W, H, b, ppm } = geo; let mx = 0;
+  for (const [x, y] of [[b, b], [W - b, b], [W - b, H - b], [b, H - b]]) { const [X, Y] = apply(Wf, x, y); mx = Math.max(mx, Math.hypot(X - x, Y - y)); }
+  return mx / ppm;
+}
+
+/* ---------- 기준 (골든 샘플) ---------- */
+function makeRef(labMat, geo) {
+  const L = lOfLab(labMat), { W, H, b, ppm } = geo, W2 = W >> 1, H2 = H >> 1, W4 = W >> 2, H4 = H >> 2;
+  const LH = new cv.Mat(), LQ = new cv.Mat(); cv.resize(L, LH, new cv.Size(W2, H2), 0, 0, cv.INTER_AREA); cv.resize(L, LQ, new cv.Size(W4, H4), 0, 0, cv.INTER_AREA); L.delete();
+  const mgQ = Math.round(3 * ppm / 4) + Math.round(b / 4);
+  const roi = LQ.roi(new cv.Rect(mgQ, mgQ, W4 - 2 * mgQ, H4 - 2 * mgQ)), tQ = roi.clone(); roi.delete();
+  return { geo, LH, LQ, tQ, mgQ, mH: innerMask(W2, H2, b >> 1), mQ: innerMask(W4, H4, b >> 2) };
+}
+function freeRef(r) { if (r) ['LH', 'LQ', 'tQ', 'mH', 'mQ'].forEach(k => r[k] && r[k].delete()); }
+function computeMaster() { // stack[0] = 골든, 이후 = 추가한 양품. noise = 골든 촬영 잡음
+  const { W, H } = master.geo, N = W * H * 3, n = master.stack.length, med = new Uint8Array(N), sd = new Uint8Array(N), v = new Uint8Array(n), half = n >> 1, nz = master.noise;
+  for (let i = 0; i < N; i++) {
+    let s = 0, s2 = 0;
+    for (let k = 0; k < n; k++) { const x = master.stack[k][i]; let j = k - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; s += x; s2 += x * x; }
+    med[i] = n < 3 ? Math.round(s / n) : (n & 1 ? v[half] : (v[half - 1] + v[half] + 1) >> 1);
+    const varS = n > 1 ? Math.max(0, s2 / n - (s / n) ** 2) : 0, e = nz ? nz[i] : 0;
+    sd[i] = Math.min(255, Math.round(Math.sqrt(varS + e * e)));
+  }
+  master.med = med; master.sd = sd;
+  const medMat = new cv.Mat(H, W, cv.CV_8UC3); medMat.data.set(med);
+  freeRef(master.ref); master.ref = makeRef(medMat, master.geo);
+  buildEnvelope();
+  const rgb = new cv.Mat(), rgba = new cv.Mat(); cv.cvtColor(medMat, rgb, cv.COLOR_Lab2RGB); cv.cvtColor(rgb, rgba, cv.COLOR_RGB2RGBA);
+  const pc = document.createElement('canvas'); pc.width = W; pc.height = H; pc.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.data), W, H), 0, 0);
+  $('#gold').innerHTML = ''; const im = new Image(); im.alt = '골든 샘플 기준 이미지'; im.src = pc.toDataURL('image/jpeg', 0.85); $('#gold').append(im);
+  medMat.delete(); rgb.delete(); rgba.delete();
+  $('#mGold').textContent = `${master.name} (${n}장)`;
+}
+function buildEnvelope() {
+  if (!master || !master.med) return;
+  const st = S(), { W, H, b, ppm } = master.geo, P = W * H, k = 2 * st.tolPx + 1;
+  const ker = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(k, k)), env = { lo: [], hi: [] };
+  for (let c = 0; c < 3; c++) {
+    const m = new cv.Mat(H, W, cv.CV_8U), s = new cv.Mat(H, W, cv.CV_8U), dl = new cv.Mat(), er = new cv.Mat(), sdl = new cv.Mat();
+    { const mv = m.data, sv = s.data, md = master.med, sdv = master.sd; for (let i = 0, j = c; i < P; i++, j += 3) { mv[i] = md[j]; sv[i] = sdv[j]; } }
+    cv.dilate(m, dl, ker); cv.erode(m, er, ker); cv.dilate(s, sdl, ker);
+    const thr = c === 0 ? st.thrL : st.thrAB, lo = new Int16Array(P), hi = new Int16Array(P), dv = dl.data, ev = er.data, sv2 = sdl.data;
+    for (let i = 0; i < P; i++) { const a = thr + st.kStd * sv2[i] + 0.2 * (dv[i] - ev[i]); lo[i] = ev[i] - a; hi[i] = dv[i] + a; } // 가는 무늬(바코드·작은 글자)는 화소 위치에 따라 밝기가 흔들려 그만큼 허용
+    env.lo.push(lo); env.hi.push(hi); [m, s, dl, er, sdl].forEach(x => x.delete());
+  }
+  ker.delete();
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  for (let y = b; y < H - b; y += 2) for (let x = b; x < W - b; x += 2) { const j = (y * W + x) * 3; hist[0][master.med[j]]++; hist[1][master.med[j + 1]]++; hist[2][master.med[j + 2]]++; }
+  env.stat = hist.map(h => pct(h, [0.05, 0.5, 0.95]));
+  const Lm = new cv.Mat(H, W, cv.CV_32F); { const v = Lm.data32F, md = master.med; for (let i = 0; i < P; i++) v[i] = md[i * 3]; }
+  const sb = 0.35 * ppm, mb = new cv.Mat(), gx = new cv.Mat(), gy = new cv.Mat();
+  cv.GaussianBlur(Lm, mb, new cv.Size(0, 0), sb, sb); cv.Sobel(mb, gx, cv.CV_32F, 1, 0, 3); cv.Sobel(mb, gy, cv.CV_32F, 0, 1, 3);
+  const gm = new Float32Array(P), xv = gx.data32F, yv = gy.data32F; for (let i = 0; i < P; i++) gm[i] = Math.hypot(xv[i], yv[i]) / 8;
+  env.mb = Float32Array.from(mb.data32F); env.gm = gm; env.sb = sb;
+  [Lm, mb, gx, gy].forEach(x => x.delete());
+  master.env = env;
+}
+function pct(h, qs) { let tot = 0; for (const v of h) tot += v; return qs.map(q => { let acc = 0; for (let v = 0; v < 256; v++) { acc += h[v]; if (acc >= q * tot) return v; } return 255; }); }
+
+async function registerGold(frames, vw, vh, name) { // frames: 같은 양품을 찍은 1~5장
+  const st = S(), t0 = now();
+  const p0 = prepare(frames[0], vw, vh, null, st, null), labs = [new Uint8Array(p0.lab.data)];
+  const r0 = makeRef(p0.lab, p0.geo); p0.lab.delete();
+  for (let k = 1; k < frames.length; k++) { try { const p = prepare(frames[k], vw, vh, r0, st); labs.push(new Uint8Array(p.lab.data)); p.lab.delete(); } catch (e) { } }
+  freeRef(r0);
+  const N = labs[0].length, n = labs.length, mean = new Uint8Array(N), noise = n > 1 ? new Uint8Array(N) : null;
+  for (let i = 0; i < N; i++) { let s = 0, s2 = 0; for (let k = 0; k < n; k++) { const x = labs[k][i]; s += x; s2 += x * x; } const m = s / n; mean[i] = Math.round(m); if (noise) noise[i] = Math.min(255, Math.round(Math.sqrt(Math.max(0, s2 / n - m * m)))); }
+  if (master) freeRef(master.ref);
+  master = { name, geo: p0.geo, stack: [mean], noise };
+  computeMaster(); saveMaster();
+  lastInsp = null; $('#addBtn').disabled = true;
+  setSig('ok', '등록', `골든 샘플 등록 완료 — ${p0.geo.W}×${p0.geo.H}px (${p0.geo.ppm}px/mm), ${n}프레임 평균, ${((now() - t0) / 1000).toFixed(1)}초. 이제 카톤을 놓으면 자동 판정합니다.`);
+  $('#mRes').textContent = p0.srcPpm.toFixed(1) + ' px/mm';
+  if (p0.srcPpm < 6) log('촬영 해상도가 1mm당 6픽셀 미만입니다. 0.3mm 불량은 놓칠 수 있습니다. 카톤이 화면에 더 크게 나오게 하거나 4K를 쓰세요.');
+  $('#pTestBtn').classList.remove('off');
+}
+function addGood() {
+  if (!master || !lastInsp) return;
+  if (master.stack.length >= 10) master.stack.splice(1, 1); // 골든은 유지, 오래된 추가분부터 교체
+  master.stack.push(lastInsp.lab); computeMaster(); saveMaster();
+  const r = results.find(x => x.idx === lastInsp.idx); if (r) r.added = true;
+  lastInsp = null; $('#addBtn').disabled = true;
+  setSig('ok', '추가', `양품을 기준에 추가했습니다 (기준 ${master.stack.length}장)`);
+}
+
+/* ---------- 기준 저장 (이 브라우저의 IndexedDB) ---------- */
+function idb(mode, fn) {
+  return new Promise((res, rej) => {
+    let rq; try { rq = indexedDB.open('carton-golden', 1); } catch (e) { return rej(e); }
+    rq.onupgradeneeded = () => rq.result.createObjectStore('items', { keyPath: 'name' });
+    rq.onerror = () => rej(rq.error);
+    rq.onsuccess = () => { const db = rq.result, tx = db.transaction('items', mode), r = fn(tx.objectStore('items')); tx.oncomplete = () => { res(r && r.result); db.close(); }; tx.onerror = () => rej(tx.error); };
+  });
+}
+async function refreshSaved() {
+  try { const all = await idb('readonly', s => s.getAllKeys()); const sel = $('#saved'); sel.innerHTML = '<option value="">(없음)</option>' + (all || []).map(k => `<option></option>`).join(''); (all || []).forEach((k, i) => { sel.options[i + 1].value = k; sel.options[i + 1].textContent = k; }); }
+  catch (e) { $('#saved').innerHTML = '<option value="">(이 화면에서는 저장 불가)</option>'; }
+}
+async function saveMaster() {
+  try { await idb('readwrite', s => s.put({ name: master.name, geo: master.geo, stack: master.stack, noise: master.noise, saved: Date.now() })); await refreshSaved(); $('#saved').value = master.name; }
+  catch (e) { log('기준을 이 브라우저에 저장하지 못했습니다 (새로고침하면 다시 등록해야 함).'); }
+}
+$('#loadBtn').addEventListener('click', async () => {
+  const name = $('#saved').value; if (!name || !cv) return;
+  try {
+    const it = await idb('readonly', s => s.get(name)); if (!it) return;
+    if (master) freeRef(master.ref);
+    master = { name: it.name, geo: it.geo, stack: it.stack, noise: it.noise }; computeMaster();
+    $('#pname').value = it.name; $('#wmm').value = it.geo.widthMm; $('#pTestBtn').classList.remove('off');
+    setSig('', '대기', `'${it.name}' 기준을 불러왔습니다 — 카톤을 놓으면 자동 판정`);
+  } catch (e) { log('불러오기 실패: ' + e); }
+});
+$('#delBtn').addEventListener('click', async () => { const name = $('#saved').value; if (!name) return; try { await idb('readwrite', s => s.delete(name)); refreshSaved(); } catch (e) { } });
+
+/* ---------- 검사 ---------- */
+function inspect(snap, vw, vh) {
+  const st = S(), t0 = now();
+  const p = prepare(snap, vw, vh, master.ref, st);
+  const { W, H, b, ppm } = master.geo, P = W * H, env = master.env;
+  const mk = new cv.Mat(H, W, cv.CV_8U, new cv.Scalar(0)), lab = p.lab.data, md = mk.data;
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  for (let y = b; y < H - b; y += 2) for (let x = b; x < W - b; x += 2) { const j = (y * W + x) * 3; hist[0][lab[j]]++; hist[1][lab[j + 1]]++; hist[2][lab[j + 2]]++; }
+  const ts = hist.map(h => pct(h, [0.05, 0.5, 0.95])), rs = env.stat;
+  const g = ts[0][2] - ts[0][0] > 5 ? (rs[0][2] - rs[0][0]) / (ts[0][2] - ts[0][0]) : 1, l0 = ts[0][0], r0 = rs[0][0];
+  const da = rs[1][1] - ts[1][1], db = rs[2][1] - ts[2][1];
+  const flags = new Uint8Array(P), [loL, loA, loB] = env.lo, [hiL, hiA, hiB] = env.hi;
+  for (let y = b; y < H - b; y++) for (let x = b, i = y * W + b; x < W - b; x++, i++) {
+    const j = i * 3, L = (lab[j] - l0) * g + r0, A = lab[j + 1] + da, B = lab[j + 2] + db; let f = 0;
+    if (L < loL[i]) f = 1; else if (L > hiL[i]) f = 2;
+    if (A < loA[i] || A > hiA[i] || B < loB[i] || B > hiB[i]) f |= 4;
+    if (f) { flags[i] = f; md[i] = 255; }
+  }
+  const labCopy = new Uint8Array(p.lab.data);
+  // 2차 비교: 흐리게 한 밝기 차이(옅은 얼룩·누락), 조명처럼 넓게 변하는 성분은 제외
+  const Lt = new cv.Mat(H, W, cv.CV_32F), tb = new cv.Mat(), Dm = new cv.Mat(H, W, cv.CV_32F), sm = new cv.Mat(), big = new cv.Mat();
+  { const v = Lt.data32F, lab2 = p.lab.data; for (let i = 0; i < P; i++) v[i] = (lab2[i * 3] - l0) * g + r0; }
+  cv.GaussianBlur(Lt, tb, new cv.Size(0, 0), env.sb, env.sb);
+  const bb = b + Math.round(1.0 * ppm), Wm = new cv.Mat(H, W, cv.CV_32F, new cv.Scalar(0)), sw = new cv.Mat();
+  { const tv = tb.data32F, dv = Dm.data32F, wv = Wm.data32F, mbv = env.mb; dv.fill(0);
+    for (let y = bb; y < H - bb; y++) for (let x = bb, i = y * W + bb; x < W - bb; x++, i++) { dv[i] = tv[i] - mbv[i]; wv[i] = 1; } }
+  const sz = new cv.Size(Math.max(1, W >> 3), Math.max(1, H >> 3)), sg = 0.5 * ppm;
+  cv.resize(Dm, sm, sz, 0, 0, cv.INTER_AREA); cv.resize(Wm, sw, sz, 0, 0, cv.INTER_AREA);
+  cv.GaussianBlur(sm, sm, new cv.Size(0, 0), sg, sg); cv.GaussianBlur(sw, sw, new cv.Size(0, 0), sg, sg);
+  { const a1 = sm.data32F, a2 = sw.data32F; for (let i = 0; i < a1.length; i++) a1[i] = a2[i] > 1e-3 ? a1[i] / a2[i] : 0; }
+  cv.resize(sm, big, new cv.Size(W, H), 0, 0, cv.INTER_LINEAR);
+  { const dv = Dm.data32F, bv = big.data32F, gmv = env.gm, md2 = mk.data, tB = st.thrBl;
+    for (let y = bb; y < H - bb; y++) for (let x = bb, i = y * W + bb; x < W - bb; x++, i++) {
+      const d = dv[i] - bv[i], al = tB + 1.2 * gmv[i];
+      if (d < -al) { flags[i] |= 8; md2[i] = 255; } else if (d > al) { flags[i] |= 16; md2[i] = 255; }
+    } }
+  [Lt, tb, Dm, sm, big, Wm, sw].forEach(x => x.delete());
+  p.lab.delete();
+  const k3 = cv.Mat.ones(3, 3, cv.CV_8U); cv.morphologyEx(mk, mk, cv.MORPH_CLOSE, k3);
+  const gk = Math.max(3, Math.round(ppm) | 1), kg = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(gk, gk)), grp = new cv.Mat();
+  cv.dilate(mk, grp, kg);
+  const lbl = new cv.Mat(), sts = new cv.Mat(), cen = new cv.Mat(), n = cv.connectedComponentsWithStats(grp, lbl, sts, cen, 8, cv.CV_32S);
+  const minPx = Math.max(3, 0.5 * Math.PI * (st.minMm * ppm / 2) ** 2), defects = [], LB = lbl.data32S, SD = sts.data32S, MK = mk.data;
+  for (let c = 1; c < n && defects.length < 200; c++) {
+    const gx = SD[c * 5], gy = SD[c * 5 + 1], gw = SD[c * 5 + 2], gh = SD[c * 5 + 3];
+    let area = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, sx0 = 1e9, sy0 = 1e9, sx1 = -1, sy1 = -1; const cnt = [0, 0, 0], cb = [0, 0, 0];
+    for (let y = gy; y < gy + gh; y++) for (let x = gx, i = y * W + gx; x < gx + gw; x++, i++) {
+      if (LB[i] !== c || !MK[i]) continue; area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      const f = flags[i]; if (f & 1) cnt[0]++; if (f & 2) cnt[1]++; if (f & 4) cnt[2]++; if (f & 8) cb[0]++; if (f & 16) cb[1]++;
+      if (f & 7) { if (x < sx0) sx0 = x; if (x > sx1) sx1 = x; if (y < sy0) sy0 = y; if (y > sy1) sy1 = y; }
+    }
+    if (area < minPx) continue;
+    if (sx1 >= 0) { x0 = sx0; x1 = sx1; y0 = sy0; y1 = sy1; }
+    const kc = cnt[0] + cnt[1] + cnt[2] ? cnt : cb, kind = ['D', 'B', 'C'][kc.indexOf(Math.max(...kc))];
+    defects.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, area, kind, size: Math.max(x1 - x0 + 1, y1 - y0 + 1) / ppm, cx: (x0 + x1) / 2 / ppm, cy: (y0 + y1) / 2 / ppm });
+  }
+  defects.sort((a, c) => c.area - a.area);
+  [mk, k3, kg, grp, lbl, sts, cen].forEach(m => m.delete());
+  const tEnd = now(), shift = dispMm(p.Wf, master.geo), reasons = [];
+  if (shift > st.shiftTol) reasons.push('밀림');
+  if (defects.length) reasons.push('불량');
+  if (p.srcPpm < ppm * 0.95) reasons.push('해상도 부족');
+  return { verdict: reasons.length ? 'NG' : 'OK', reasons, defects, shift, steps: [p.t[0] - t0, p.t[1] - p.t[0], p.t[2] - p.t[1], p.t[3] - p.t[2], tEnd - p.t[3]], total: tEnd - t0, full: p.full, F: p.F, srcPpm: p.srcPpm, lab: labCopy };
+}
+
+/* ---------- 결과 표시 ---------- */
+let actx = null;
+function feedback(ok) {
+  if ($('#snd').value !== '1') return;
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), gn = actx.createGain(); o.frequency.value = ok ? 1250 : 380; o.connect(gn); gn.connect(actx.destination); gn.gain.value = 0.15; o.start(); o.stop(actx.currentTime + (ok ? 0.08 : 0.4)); } catch (e) { }
+  if (!ok && navigator.vibrate) try { navigator.vibrate([180, 80, 180]); } catch (e) { }
+}
+function drawOverlay(r) { // 실시간 화면 위에 카톤 외곽·불량 위치
+  const vw = vid.videoWidth, vh = vid.videoHeight; if (!vw) return;
+  ov.width = ov.clientWidth * devicePixelRatio; ov.height = ov.clientHeight * devicePixelRatio;
+  const s = Math.min(ov.width / vw, ov.height / vh), ox = (ov.width - vw * s) / 2, oy = (ov.height - vh * s) / 2, x = ov.getContext('2d');
+  x.clearRect(0, 0, ov.width, ov.height); if (!r) return;
+  const Fi = inv3(r.F), { W, H, ppm } = master.geo, P = (a, b) => { const [u, v] = apply(Fi, a, b); return [ox + u * s, oy + v * s]; };
+  const poly = (pts, col, lw) => { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke(); };
+  poly([P(0, 0), P(W - 1, 0), P(W - 1, H - 1), P(0, H - 1)], r.verdict === 'OK' ? '#2ecc71' : '#ff3b30', 3 * devicePixelRatio);
+  r.defects.slice(0, 20).forEach(d => { const pd = 2 * ppm; poly([P(d.x - pd, d.y - pd), P(d.x + d.w + pd, d.y - pd), P(d.x + d.w + pd, d.y + d.h + pd), P(d.x - pd, d.y + d.h + pd)], '#ff3b30', 3 * devicePixelRatio); });
+}
+function showResult(r, snapMs, label) {
+  const { W, H, ppm } = master.geo;
+  r.total += snapMs; r.steps[0] += snapMs; r.idx = results.length + 1; r.time = new Date().toLocaleTimeString('ko-KR', { hour12: false }); results.push(r);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(r.full, 0, 0);
+  const thumbs = r.defects.slice(0, 4).map(d => { const t = document.createElement('canvas'); t.width = t.height = 136; const tx = t.getContext('2d'); tx.imageSmoothingEnabled = false; const hf = 3 * ppm; tx.drawImage(c, d.x + d.w / 2 - hf, d.y + d.h / 2 - hf, 2 * hf, 2 * hf, 0, 0, 136, 136); tx.strokeStyle = '#f00'; tx.lineWidth = 2; const f = 136 / (2 * hf); tx.strokeRect(68 - (d.w / 2 + 3) * f, 68 - (d.h / 2 + 3) * f, (d.w + 6) * f, (d.h + 6) * f); return t.toDataURL('image/png'); });
+  r.full = null;
+  const det = r.defects.slice(0, 3).map((d, i) => `#${i + 1} ${KIND[d.kind]} ${d.size.toFixed(1)}mm`).join(', ') + (r.defects.length > 3 ? ` 외 ${r.defects.length - 3}건` : '');
+  setSig(r.verdict === 'OK' ? 'ok' : 'ng', r.verdict, `#${r.idx} · ${(r.total / 1000).toFixed(2)}초` + (r.verdict === 'NG' ? ` · ${r.reasons.join('·')}${det ? ' — ' + det : ''}${r.reasons.includes('밀림') ? ` (밀림 ${r.shift.toFixed(2)}mm)` : ''}` : ''));
+  feedback(r.verdict === 'OK');
+  const tr = document.createElement('tr');
+  [r.idx, r.time + (label ? ' ' + label : ''), r.verdict, r.shift.toFixed(2) + 'mm', r.defects.length ? `${r.defects.length}건: ${det}` : (r.reasons.length ? r.reasons.join('·') : '없음'), Math.round(r.total) + 'ms'].forEach((v, i) => { const td = document.createElement('td'); td.textContent = v; if (i === 2) td.className = 'tag ' + v; if (i === 0 || i === 5) td.className = 'n'; tr.append(td); });
+  const td = document.createElement('td'); thumbs.forEach(u => { const im = new Image(); im.src = u; im.alt = '불량 확대'; td.append(im); }); tr.append(td);
+  const tb = $('#tbody'); tb.prepend(tr); while (tb.rows.length > 100) tb.deleteRow(-1);
+  const tt = results.map(x => x.total), ok = results.filter(x => x.verdict === 'OK').length;
+  $('#mCnt').textContent = `${results.length}장 (NG ${results.length - ok})`;
+  $('#mTime').textContent = `${(tt.reduce((a, b) => a + b, 0) / tt.length / 1000).toFixed(2)} / ${(Math.max(...tt) / 1000).toFixed(2)}초`;
+  $('#mRes').textContent = r.srcPpm.toFixed(1) + ' px/mm';
+  lastInsp = { lab: r.lab, idx: r.idx }; r.lab = null; $('#addBtn').disabled = false;
+  hint.textContent = label ? '사진 판정 완료' : '판정 완료 — 치우면 다음 카톤을 기다립니다';
+}
+
+/* ---------- 실시간 루프 ---------- */
+const nextFrame = () => new Promise(r => ('requestVideoFrameCallback' in vid) ? vid.requestVideoFrameCallback(() => r()) : requestAnimationFrame(() => r()));
+async function onPlaced() {
+  const vw = vid.videoWidth, vh = vid.videoHeight;
+  if (armGold) {
+    setSig('busy', '등록', '골든 샘플 촬영 중 — 움직이지 마세요'); await tick();
+    const frames = []; try { for (let k = 0; k < 5; k++) { frames.push(await createImageBitmap(vid)); await nextFrame(); } await registerGold(frames, vw, vh, ($('#pname').value || '품목1').trim()); armGold = false; $('#goldBtn').textContent = '골든 샘플 다시 등록'; }
+    catch (e) { setSig('ng', '실패', '골든 샘플 등록 실패: ' + (e.message || e) + ' — 카톤 전체가 보이게 놓고 다시 누르세요'); trigReset(); }
+    finally { frames.forEach(f => f.close()); }
+    return;
+  }
+  if (!master) { setSig('', '대기', '카톤이 보입니다 — 양품을 놓고 「골든 샘플 등록」을 누르세요'); return; }
+  setSig('busy', '검사', '판정 중…'); await tick();
+  const t0 = now(), snap = await createImageBitmap(vid), snapMs = now() - t0;
+  try { const r = inspect(snap, vw, vh); drawOverlay(r); showResult(r, snapMs); }
+  catch (e) { setSig('ng', '확인', '카톤을 인식하지 못했습니다: ' + (e.message || e)); }
+  finally { snap.close(); }
+}
+function loop() {
+  if (!running) return;
+  const next = () => { if (running) ('requestVideoFrameCallback' in vid) ? vid.requestVideoFrameCallback(loop) : requestAnimationFrame(loop); };
+  if (busy || !vid.videoWidth) return next();
+  const ev = trigUpdate(vid, vid.videoWidth, vid.videoHeight, S().bg);
+  if (ev === 'trigger') { busy = true; onPlaced().finally(() => { busy = false; next(); }); return; }
+  if (ev === 'removed') { drawOverlay(null); if (master && !armGold) { const r = results[results.length - 1]; setSig('', '대기', (r ? `직전 #${r.idx}: ${r.verdict} — ` : '') + '다음 카톤을 놓으세요'); } hint.textContent = '카톤을 놓으면 자동 판정'; }
+  else if (trig.state !== 'placed') hint.textContent = trig.present ? '카톤 인식 — 손을 빼고 멈추면 판정' : (master ? '카톤을 놓으면 자동 판정' : '양품을 놓고 「골든 샘플 등록」');
+  next();
+}
+
+/* ---------- 카메라 ---------- */
+async function startCam() {
+  const info = $('#camInfo');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail('이 화면에서는 카메라 기능이 없습니다 (Claude 화면 안이거나 https 주소가 아님).'); return; }
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { }
+  stopCam();
+  const [w, h] = $('#resSel').value.split('x').map(Number), dev = $('#camSel').value;
+  const video = { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } };
+  if (dev) video.deviceId = { exact: dev }; else video.facingMode = { ideal: 'environment' };
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video }); }
+  catch (e) { camFail(`카메라를 켜지 못했습니다 (${e.name || ''}). Claude 화면 안에서는 보안상 카메라가 막혀 있습니다 — 아래 사진 모드를 쓰거나, 이 페이지를 https 주소에 올려 휴대폰 Chrome으로 여세요.`); return; }
+  vid.srcObject = stream; try { await vid.play(); } catch (e) { }
+  await new Promise(r => { if (vid.videoWidth) r(); else vid.onloadedmetadata = () => r(); });
+  $('#camBox').style.aspectRatio = `${vid.videoWidth} / ${vid.videoHeight}`;
+  const tr = stream.getVideoTracks()[0], s = tr.getSettings ? tr.getSettings() : {}, caps = tr.getCapabilities ? tr.getCapabilities() : {};
+  const keys = ['exposureMode', 'exposureTime', 'iso', 'whiteBalanceMode', 'colorTemperature', 'focusMode', 'focusDistance', 'zoom', 'torch'];
+  info.textContent = `받은 해상도: ${vid.videoWidth}×${vid.videoHeight} @ ${s.frameRate ? Math.round(s.frameRate) : '?'}fps — ${tr.label}\n` + keys.map(k => `${k}: ${caps[k] != null ? JSON.stringify(caps[k]) : '지원 안 함'}`).join('\n');
+  if (vid.videoWidth < 3000) log(`카메라가 ${vid.videoWidth}×${vid.videoHeight}로 열렸습니다. 4K가 아니면 0.3mm 불량 검출이 어려울 수 있습니다 (카메라 설정에서 다른 카메라를 골라 보세요).`);
+  try { const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'), sel = $('#camSel'), cur = sel.value; sel.innerHTML = '<option value="">후면 기본</option>'; ds.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || `카메라 ${i + 1}`; sel.append(o); }); sel.value = cur; } catch (e) { }
+  try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { }
+  $('#lockBtn').disabled = false; $('#torchBtn').disabled = !caps.torch; $('#goldBtn').disabled = false; $('#camBtn').textContent = '카메라 다시 켜기';
+  trigReset(); running = true; liveT0 = now();
+  setSig('', '대기', master ? `'${master.name}' 기준으로 대기 — 카톤을 놓으면 자동 판정` : '양품 카톤을 놓고 「골든 샘플 등록」을 누르세요');
+  loop();
+}
+function camFail(msg) { $('#camInfo').textContent = msg; setSig('', '안내', msg); $('#photoCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+function stopCam() { running = false; if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } }
+$('#camBtn').addEventListener('click', startCam);
+$('#goldBtn').addEventListener('click', () => {
+  armGold = true; $('#addBtn').disabled = true;
+  if (trig.state === 'placed' && !busy) { busy = true; onPlaced().finally(() => { busy = false; }); } // 이미 놓여 있으면 바로 등록
+  else setSig('busy', '등록', '골든 샘플(양품)을 놓고 손을 빼세요 — 멈추면 등록합니다');
+});
+$('#addBtn').addEventListener('click', addGood);
+$('#lockBtn').addEventListener('click', async () => {
+  const tr = stream && stream.getVideoTracks()[0]; if (!tr) return;
+  const s = tr.getSettings(), out = [];
+  for (const [k, v] of [['노출', { exposureMode: 'manual', ...(s.exposureTime ? { exposureTime: s.exposureTime } : {}) }], ['화이트밸런스', { whiteBalanceMode: 'manual', ...(s.colorTemperature ? { colorTemperature: s.colorTemperature } : {}) }], ['초점', { focusMode: 'manual', ...(s.focusDistance ? { focusDistance: s.focusDistance } : {}) }]]) {
+    try { await tr.applyConstraints({ advanced: [v] }); out.push(`${k}: 고정됨`); } catch (e) { out.push(`${k}: 이 기기·브라우저에서 고정 불가`); }
+  }
+  $('#camInfo').textContent += '\n\n' + out.join('\n') + '\n※ 고정 후 골든 샘플을 다시 등록하세요.';
+});
+let torchOn = false;
+$('#torchBtn').addEventListener('click', async () => { const tr = stream && stream.getVideoTracks()[0]; if (!tr) return; try { torchOn = !torchOn; await tr.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (e) { } });
+
+/* ---------- 사진 모드 ---------- */
+async function photoBitmap(file) { try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { return await createImageBitmap(file); } }
+$('#pGold').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f || !cv) return;
+  setSig('busy', '등록', '골든 샘플 사진 처리 중…'); await tick();
+  const bm = await photoBitmap(f);
+  try { await registerGold([bm], bm.width, bm.height, ($('#pname').value || '품목1').trim()); } catch (er) { setSig('ng', '실패', '골든 샘플 등록 실패: ' + (er.message || er)); } finally { bm.close(); }
+});
+$('#pTest').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f || !master) return;
+  setSig('busy', '검사', '판정 중…'); await tick();
+  const t0 = now(), bm = await photoBitmap(f), snapMs = now() - t0;
+  try { showResult(inspect(bm, bm.width, bm.height), snapMs, '(사진)'); } catch (er) { setSig('ng', '확인', '카톤을 인식하지 못했습니다: ' + (er.message || er)); } finally { bm.close(); }
+});
+
+/* ---------- 기타 ---------- */
+['#thrL', '#thrAB', '#thrBl'].forEach(id => $(id).addEventListener('change', () => buildEnvelope()));
+$('#copyBtn').addEventListener('click', async () => {
+  const rows = [['번호', '시각', '판정', '사유', '인쇄밀림(mm)', '불량수', '불량상세', '처리(ms)', '양품추가']].concat(results.map(r => [r.idx, r.time, r.verdict, r.reasons.join('·'), r.shift.toFixed(2), r.defects.length, r.defects.map(d => `${KIND[d.kind]} ${d.size.toFixed(1)}mm @(${d.cx.toFixed(1)},${d.cy.toFixed(1)})`).join(' / '), Math.round(r.total), r.added ? 'Y' : '']));
+  try { await navigator.clipboard.writeText(rows.map(r => r.join('\t')).join('\n')); $('#copyMsg').textContent = '복사했습니다.'; } catch (e) { $('#copyMsg').textContent = '이 화면에서는 복사가 막혔습니다.'; }
+});
+window.__state = () => ({ n: results.length, rows: results.map(r => ({ v: r.verdict, shift: +r.shift.toFixed(3), d: r.defects.map(d => [d.kind, +d.size.toFixed(2), +d.cx.toFixed(1), +d.cy.toFixed(1)]), ms: Math.round(r.total) })), gold: master && master.stack.length, sig: sigTxt.textContent });
+window.__cvLoaded = async () => {
+  let c = window.cv;
+  try {
+    if (c instanceof Promise) c = await c;
+    else if (!c.Mat) await new Promise((res, rej) => { const t0 = Date.now(); const iv = setInterval(() => { if (c.Mat) { clearInterval(iv); res(); } else if (Date.now() - t0 > 60000) { clearInterval(iv); rej(new Error('시간 초과')); } }, 100); });
+    cv = c; $('#camBtn').disabled = false; $('#pGoldBtn').classList.remove('off'); refreshSaved();
+    setSig('', '대기', '「카메라 켜기」를 누르세요 (Claude 화면 안이라면 아래 사진 모드)');
+  } catch (e) { setSig('ng', '오류', '검사 도구를 불러오지 못했습니다: ' + e.message); }
+};
+window.__cvFailed = () => setSig('ng', '오류', '검사 도구(OpenCV)를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침 하세요.');
+}
+</script>
+<script async src="opencv.js" onload="__cvLoaded()" onerror="__cvFailed()"></script>
+</body>
+</html>
