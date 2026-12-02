@@ -25,7 +25,7 @@ h1{font-size:clamp(20px,5vw,28px);line-height:1.1;margin:2px 0 8px}
 #sig.ok{background:var(--ok)}#sig.ng{background:var(--ng)}#sig.busy{background:var(--busy)}
 .cam{position:relative;margin:10px 0;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
 .cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.cam .hint{position:absolute;left:10px;bottom:8px;right:10px;color:#fff;font-size:14px;text-shadow:0 1px 2px #000}
+.cam .hint{position:absolute;left:10px;bottom:8px;right:10px;color:#fff;font-size:14px;text-shadow:0 1px 2px #000;pointer-events:none}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
 button,label.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 16px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);font:600 15px/1 inherit;cursor:pointer}
 button.ghost,label.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
@@ -35,6 +35,10 @@ button:disabled,label.btn.off{opacity:.4;pointer-events:none}
 input[type=number],input[type=text],select{font:16px inherit;width:100%;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .grid label{font-size:13px;color:var(--mute)}
+.grid label.use{display:flex;align-items:center;gap:8px;min-height:40px;margin-top:4px;font-size:15px;color:var(--ink);cursor:pointer}
+.grid label.use input{width:22px;height:22px;margin:0;accent-color:var(--ink)}
+input:disabled{opacity:.45}
+#useWarn{display:none;color:var(--ng);font-weight:600}
 .help dt{font-weight:600;margin-top:10px}.help dt span{font-weight:400;color:var(--mute);font-size:13px;margin-left:6px}.help dd{margin:2px 0 0;font-size:14px;color:var(--mute)}
 .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
 .metrics div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
@@ -87,10 +91,13 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
   <h2>품목 · 카톤 크기</h2>
   <div class="grid">
     <div><label for="pname">품목명 (기준 저장 이름)</label><input id="pname" type="text" value="품목1" maxlength="40"></div>
-    <div><label for="wmm">카톤 긴 변 길이 (mm)</label><input id="wmm" type="number" min="20" max="600" step="0.5" value="180"></div>
+    <div><label for="wmm">카톤 긴 변 (mm)</label><input id="wmm" type="number" min="20" max="600" step="0.5" value="180"></div>
+    <div><label for="hmm">카톤 짧은 변 (mm)</label><input id="hmm" type="number" min="10" max="600" step="0.5" value="120"></div>
     <div><label for="saved">저장된 기준</label><select id="saved"><option value="">(없음)</option></select></div>
     <div style="display:flex;align-items:flex-end;gap:6px"><button class="ghost" id="loadBtn" type="button">불러오기</button><button class="ghost" id="delBtn" type="button">삭제</button></div>
   </div>
+  <div class="row"><button class="ghost" id="ratioBtn" type="button">사각형을 카톤 비율로 맞추기</button></div>
+  <p class="note" id="autoInfo"></p>
   <p class="note">순서: 카메라 켜기 → 화면의 <b>노란 사각형</b>을 끌어 옮기고 모서리를 끌어 크기를 맞춤 → 양품을 사각형에 맞춰 놓고 <b>골든 샘플 등록</b>(누르는 순간 촬영, 사각형 안만 저장) → 이후 카톤을 사각형에 맞춰 놓고 손을 사각형 밖으로 빼면 자동 판정. 사각형 밖은 판정에서 제외됩니다. 자동 판정이 안 되면 <b>지금 판정</b>(또는 Enter 키), 원인은 <b>인식 확인</b>으로 볼 수 있습니다. 양품인데 NG가 나오면 그 카톤이 놓인 상태에서 <b>양품으로 추가</b>를 누르면 기준이 보강됩니다.</p>
 </div>
 
@@ -122,29 +129,37 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
 
 <details><summary>판정 기준</summary>
   <div class="grid">
-    <div><label for="thrL">밝기 차이 기준</label><input id="thrL" type="number" value="15" step="1"></div>
-    <div><label for="thrAB">색 차이 기준</label><input id="thrAB" type="number" value="10" step="1"></div>
-    <div><label for="thrBl">옅은 얼룩·누락 기준</label><input id="thrBl" type="number" value="6" step="0.5"></div>
+    <div><label for="critMode">기준 정하는 방식</label><select id="critMode"><option value="auto">자동 (카톤 크기·해상도에 맞춤)</option><option value="manual">수동</option></select></div>
+    <div><label for="lightSel">조명·그림자 보정</label><select id="lightSel"><option value="local">그림자까지 보정 (권장)</option><option value="global">전체 밝기·색만 보정</option><option value="off">보정 안 함</option></select></div>
+    <div><label for="thrL">밝기 차이 기준</label><input id="thrL" type="number" value="15" step="1"><label class="use"><input type="checkbox" id="useL" checked> 사용</label></div>
+    <div><label for="thrAB">색 차이 기준</label><input id="thrAB" type="number" value="10" step="1"><label class="use"><input type="checkbox" id="useAB" checked> 사용</label></div>
+    <div><label for="thrBl">옅은 얼룩·누락 기준</label><input id="thrBl" type="number" value="6" step="0.5"><label class="use"><input type="checkbox" id="useBl" checked> 사용</label></div>
     <div><label for="minMm">최소 불량 크기 (mm)</label><input id="minMm" type="number" value="0.3" step="0.1"></div>
     <div><label for="simThr">자동 판정 시작 일치도</label><input id="simThr" type="number" value="0.92" min="0.5" max="0.99" step="0.01"></div>
     <div><label for="shiftTol">인쇄 밀림 허용 (mm, 예시)</label><input id="shiftTol" type="number" value="0.5" step="0.1"></div>
-    <div><label for="ppm">보정 해상도 (px/mm)</label><select id="ppm"><option value="0">자동 (최대 8)</option><option>6</option><option>8</option><option>10</option></select></div>
+    <div><label for="ppm">보정 해상도 (px/mm, 수동일 때)</label><select id="ppm"><option value="0">자동 (최대 8)</option><option>6</option><option>8</option><option>10</option></select></div>
     <div><label for="bgSel">배경 (사진 모드)</label><select id="bgSel"><option value="dark">어두운 배경</option><option value="light">밝은 배경</option></select></div>
     <div><label for="snd">소리·진동</label><select id="snd"><option value="1">켬</option><option value="0">끔</option></select></div>
   </div>
+  <p class="note" id="useWarn">밝기·색·옅은 얼룩 비교가 모두 꺼져 있어 인쇄 불량을 찾지 않습니다 (인쇄 밀림만 봅니다).</p>
+  <p class="note">'사용' 체크를 끄면 그 비교를 하지 않습니다. 결과의 불량 이름으로 어느 비교가 잡았는지 알 수 있습니다: <b>어두워짐·밝아짐(밝기)</b> = 밝기 차이, <b>색 차이</b> = 색 차이, <b>옅게 어두워짐·옅게 밝아짐</b> = 옅은 얼룩·누락. 자꾸 NG가 나오면 이 이름을 보고 해당 기준값을 먼저 올려 보고, 그래도 안 되면 체크를 끄세요.</p>
   <dl class="help">
-    <dt>카톤 긴 변 길이 <span>위 '품목·카톤 크기' 칸</span></dt>
-    <dd>mm 단위(불량 크기, 인쇄 밀림)를 계산하는 기준입니다. 사각형을 카톤보다 조금 크게 그려 <b>테두리와 배경이 보이면</b> 테두리 사이 거리로 자동 보정합니다 (등록 메시지에 '축척 보정'이 나옴). 사각형이 <b>카톤 안쪽</b>이면 사각형의 긴 변을 이 길이로 보므로, 그때는 사각형이 덮는 부분의 실제 길이를 자로 재서 넣어야 mm 값이 맞습니다.</dd>
+    <dt>카톤 크기 (긴 변·짧은 변) <span>위 '품목·카톤 크기' 칸</span></dt>
+    <dd>mm 단위(불량 크기, 인쇄 밀림)를 계산하는 기준이고, 아래 '자동' 기준의 근거입니다. 사각형을 카톤보다 조금 크게 그려 <b>테두리와 배경이 보이면</b> 긴 변·짧은 변 테두리 사이 거리로 자동 보정하고, 두 비율이 설정과 다르면 등록 메시지로 알려 줍니다 (크기 입력 실수 확인용). 사각형이 <b>카톤 안쪽</b>이면 사각형의 긴 변을 '긴 변' 길이로 봅니다. 「사각형을 카톤 비율로 맞추기」를 누르면 사각형이 카톤보다 사방 약 3mm 큰 비율로 바뀌고, 이후 모서리를 끌어도 비율이 유지됩니다 (바깥에서 새로 그리면 해제). 크기를 바꾸면 골든 샘플을 다시 등록하세요. 크기는 품목별 기준과 함께 저장됩니다.</dd>
+    <dt>기준 정하는 방식 <span>기본 자동</span></dt>
+    <dd><b>자동</b>: 카톤 크기와 촬영 해상도로 두 값을 정합니다. ① <b>보정 해상도</b> = 촬영 해상도로 가능한 값과 '처리 시간 한도(보정 이미지 약 230만 픽셀)' 중 작은 값, 최대 8px/mm (예: 180×120mm → 8, A4 → 6). ② <b>최소 불량 크기</b> = 입력한 값과 '그 해상도에서 믿을 수 있는 최소 크기(약 2픽셀: 8px/mm면 0.25mm, 6px/mm면 0.35mm)' 중 큰 값. 입력값보다 커지면 경고가 나옵니다 — 그때는 카메라를 가깝게 하거나 4K를 쓰세요. <b>수동</b>: 입력한 최소 불량 크기와 아래 '보정 해상도' 선택을 그대로 씁니다. 밝기·색·옅은 얼룩 기준, 인쇄 밀림 허용은 어느 쪽이든 입력값 그대로입니다.</dd>
+    <dt>조명·그림자 보정 <span>기본 그림자까지</span></dt>
+    <dd>골든 샘플과 비교하기 전에 조명 차이를 먼저 맞춥니다. <b>그림자까지</b>: 카톤 위 위치마다 밝기 배율(약 3mm 단위로 부드럽게 변하는 값)과 전체 색 배율을 계산해 나눕니다. 점·얼룩·누락처럼 주변과 갑자기 다른 곳은 계산에서 빼므로 불량은 남습니다. <b>전체 밝기·색만</b>: 카톤 전체에 하나의 밝기·색 배율만 맞춥니다 (그림자는 못 지움). <b>주의</b>: 넓은 면적(약 6mm 이상)이 고르게 옅어지거나 진해진 <b>인쇄 농도·색상 차이(색차)</b>는 조명 변화와 구분할 수 없어 덜 잡힙니다. 색차는 이 도구가 아니라 색차계 또는 표준 광원 아래 한도견본 비교로 확인하세요. 아주 선명한 그림자(점광원)와 번들거림(반사광)은 보정으로 다 지워지지 않으니 조명으로 없애야 합니다.</dd>
     <dt>밝기 차이 기준 <span>기본 15 · 권장 12~20</span></dt>
-    <dd>골든 샘플과 같은 위치의 밝기가 이 값보다 더 차이 나면 불량 후보로 봅니다 (밝기 0~255 단위). 검은 점·오염처럼 <b>어두워진 곳</b>, 핀홀·인쇄 빠짐처럼 <b>밝아진 곳</b>을 잡습니다. <b>낮추면</b> 더 작고 옅은 점까지 잡지만 조명 흔들림이나 잡음 때문에 양품도 NG가 늘어납니다. <b>올리면</b> 양품 NG는 줄지만 옅은 점을 놓칩니다.</dd>
+    <dd>골든 샘플과 같은 위치의 밝기가 이 값보다 더 차이 나면 불량 후보로 봅니다 (밝기 0~255 단위). 검은 점·오염처럼 <b>어두워진 곳</b>, 핀홀·인쇄 빠짐처럼 <b>밝아진 곳</b>을 잡습니다. <b>낮추면</b> 더 작고 옅은 점까지 잡지만 조명 흔들림이나 잡음 때문에 양품도 NG가 늘어납니다. <b>올리면</b> 양품 NG는 줄지만 옅은 점을 놓칩니다. <b>끄면</b> 1mm 이하 작은 점·핀홀을 놓칠 수 있습니다 (큰 얼룩·누락은 '옅은 얼룩·누락'이 잡음).</dd>
     <dt>색 차이 기준 <span>기본 10 · 권장 8~15</span></dt>
-    <dd>밝기는 비슷해도 <b>색이 다른 곳</b>(누런 얼룩, 다른 색 잉크 튐, 색 번짐)을 잡습니다. 낮추면 민감해집니다. 시간대에 따라 조명 색이 바뀌는 곳이면 올리세요.</dd>
+    <dd>밝기는 비슷해도 <b>색이 다른 곳</b>(누런 얼룩, 다른 색 잉크 튐, 색 번짐)을 잡습니다. 낮추면 민감해집니다. 시간대에 따라 조명 색이 바뀌는 곳이면 올리세요. <b>끄면</b> 밝기는 비슷하고 색만 다른 불량(연한 색 얼룩, 다른 색 잉크)을 놓칩니다.</dd>
     <dt>옅은 얼룩·누락 기준 <span>기본 6 · 권장 5~8</span></dt>
-    <dd>이미지를 살짝 흐리게 만든 뒤 넓은 범위로 비교합니다. 점 하나하나로는 기준을 못 넘는 <b>옅은 얼룩, 글자 누락, 잉크 번짐</b>처럼 1~3mm 넓이로 퍼진 차이를 잡습니다. 조명처럼 화면 전체에 걸쳐 천천히 변하는 차이는 빼고 봅니다. 너무 낮추면 조명 얼룩도 불량으로 잡습니다.</dd>
+    <dd>이미지를 살짝 흐리게 만든 뒤 넓은 범위로 비교합니다. 점 하나하나로는 기준을 못 넘는 <b>옅은 얼룩, 글자 누락, 잉크 번짐</b>처럼 1~3mm 넓이로 퍼진 차이를 잡습니다. 조명처럼 화면 전체에 걸쳐 천천히 변하는 차이는 빼고 봅니다. 너무 낮추면 조명 얼룩도 불량으로 잡습니다. <b>끄면</b> 옅은 얼룩과 글자 누락을 놓칠 수 있습니다.</dd>
     <dt>최소 불량 크기 <span>기본 0.3mm</span></dt>
     <dd>이보다 작은 차이는 무시합니다. 잡음 때문에 생기는 아주 작은 점을 걸러 줍니다. 촬영 해상도(위 칸의 px/mm)가 8보다 낮으면 0.3mm는 믿기 어려우니 0.5로 올리세요. 실제 기준은 Owner와 합의된 한도견본에 맞추세요.</dd>
     <dt>자동 판정 시작 일치도 <span>기본 0.92 · 권장 0.88~0.95</span></dt>
-    <dd>사각형 안의 모습이 골든 샘플과 얼마나 비슷해야 "카톤이 놓였다"로 보고 판정을 시작할지 정합니다 (1에 가까울수록 같음). 손이나 장애물이 사각형 안에 있으면 일치도가 내려가서 판정을 기다리고, 손이 사각형 밖으로 나가 화면이 멈추면 판정합니다. 카메라 화면 아래에 지금 일치도가 표시됩니다. <b>판정이 시작되지 않으면</b> 낮추고, <b>손이 들어온 채로 판정되면</b> 올리세요. 불량 판정과는 관계없습니다.</dd>
+    <dd>사각형 안의 모습이 골든 샘플과 얼마나 비슷해야 "카톤이 놓였다"로 보고 판정을 시작할지 정합니다 (1에 가까울수록 같음). 손이나 장애물이 사각형 안에 있으면 일치도가 내려가서 판정을 기다리고, 손이 사각형 밖으로 나가 화면이 멈추면 판정합니다. 카메라 화면 아래에 지금 일치도가 표시됩니다. 일치도는 그림자·조명 차이를 감안해 계산하지만, 그대로 비교한 값도 기준보다 0.12 넘게 낮으면(손·장애물이 넓게 가린 경우) 판정하지 않습니다. <b>판정이 시작되지 않으면</b> 낮추고, <b>손이 들어온 채로 판정되면</b> 올리세요. 불량 판정과는 관계없습니다.</dd>
     <dt>보정 해상도 <span>자동(최대 8)</span></dt>
     <dd>비교에 쓰는 이미지의 1mm당 픽셀 수입니다. 높을수록 작은 불량에 유리하지만 처리 시간이 늘어납니다. 촬영 해상도보다 높게 정하면 '해상도 부족'으로 NG가 됩니다. A4 크기 카톤은 6을 권장합니다.</dd>
     <dt>인쇄 밀림 허용 <span>기본 0.5mm (예시값)</span></dt>
@@ -152,7 +167,7 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
     <dt>배경 <span>사진 모드 전용</span></dt>
     <dd>사진 모드에서 카톤 외곽을 찾을 때 배경이 어두운지 밝은지입니다. 실시간 모드는 사각형 가장자리 색으로 배경을 자동으로 구분해, 배경과 카톤 테두리 ±0.6mm는 비교에서 뺍니다 (골든 샘플 그림에서 어둡게 칠해진 곳).</dd>
     <dt>고정값</dt>
-    <dd>위치 허용 2픽셀(약 0.25~0.3mm), 양품 간 편차의 3배 허용, 가는 무늬(바코드·작은 글자) 주변 추가 허용, 사각형 가장자리 1.5mm는 비교 제외.</dd>
+    <dd>조명 보정: 밝기 배율은 약 3mm 범위로 부드럽게, 주변과 12% 넘게 다른 칸은 불량 후보로 보고 보정 계산에서 제외. 위치 허용 2픽셀(약 0.25~0.3mm), 양품 간 편차의 3배 허용, 가는 무늬(바코드·작은 글자) 주변 추가 허용, 사각형 가장자리 1.5mm는 비교 제외.</dd>
   </dl>
   <p class="note">기준값을 바꾸면 바로 적용됩니다.</p>
 </details>
@@ -174,23 +189,48 @@ const $ = s => document.querySelector(s);
 const sig = $('#sig'), sigBig = $('#sigBig'), sigTxt = $('#sigTxt'), vid = $('#vid'), ov = $('#ov'), hint = $('#hint');
 let cv = null, master = null, stream = null, running = false, busy = false, lastInsp = null, liveT0 = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+function updAuto() { // '품목·카톤 크기' 아래: 지금 적용되는(될) 보정 해상도·최소 불량 크기
+  const st = S(), el = $('#autoInfo'); if (!el) return; $('#ppm').disabled = st.crit !== 'manual';
+  let ppm, fix = '';
+  if (master) { ppm = master.geo.ppm; const sz = master.size; if (sz && (sz.L !== st.widthMm || (sz.S && sz.S !== st.heightMm))) fix = ` · ⚠ 등록 때 크기(${sz.L}×${sz.S}mm)와 다릅니다 — 바꾼 크기는 골든 샘플을 다시 등록해야 적용`; }
+  else if (vid.videoWidth) { const R = roiPx(roi, vid.videoWidth, vid.videoHeight), src = Math.max(R.rw, R.rh) / st.widthMm; ppm = pickPpm(src, (R.rw / src) * (R.rh / src), st); fix = ' · 골든 샘플 등록 때 확정'; }
+  else { ppm = pickPpm(99, st.widthMm * (st.heightMm || st.widthMm), st); fix = ' · 카메라를 켜면 촬영 해상도에 따라 더 낮아질 수 있음'; }
+  const mn = effMin(st, ppm), tm = techMin(ppm);
+  el.innerHTML = `${st.crit === 'manual' ? '수동' : '자동'} 적용값: 카톤 ${st.widthMm}×${st.heightMm || '?'}mm → 보정 해상도 <b>${+ppm.toFixed(1)}px/mm</b>, 최소 불량 크기 <b>${mn}mm</b>` + fix +
+    (tm > st.minMm ? `<br>⚠ 이 해상도에서는 ${st.minMm}mm 불량을 안정적으로 잡기 어렵습니다 (믿을 수 있는 최소 약 ${tm}mm). 카메라를 카톤에 더 가깝게 하거나 4K를 쓰세요.` : '');
+}
 function errMsg(e) { if (typeof e === 'number') return `OpenCV 내부 오류(${e}) — 메모리 부족일 수 있으니 판정 기준의 보정 해상도를 6으로 낮춰 보세요`; return (e && e.message) || String(e); }
 const results = [];
 const STEP = ['화면 고정', '외곽 찾기', '방향·위치 맞춤', '보정 이미지', '불량 비교'];
-const KIND = { D: '어두워짐', B: '밝아짐', C: '색 차이' };
+const KIND = { D: '어두워짐(밝기)', B: '밝아짐(밝기)', C: '색 차이', d: '옅게 어두워짐', b: '옅게 밝아짐' };
 function setSig(cls, big, txt) { sig.className = cls; sigBig.textContent = big; sigTxt.textContent = txt; }
 function log(t) { $('#log').textContent = t; }
 function S() {
   const n = id => parseFloat($(id).value);
-  return { widthMm: n('#wmm'), ppmSel: n('#ppm'), thrL: n('#thrL'), thrAB: n('#thrAB'), thrBl: n('#thrBl'), kStd: 3, tolPx: 2,
-    minMm: n('#minMm'), shiftTol: n('#shiftTol'), simThr: n('#simThr') || 0.92, border: 1.5, bg: $('#bgSel').value };
+  return { widthMm: n('#wmm'), heightMm: n('#hmm') || 0, crit: $('#critMode').value, light: $('#lightSel').value, ppmSel: n('#ppm'), thrL: n('#thrL'), thrAB: n('#thrAB'), thrBl: n('#thrBl'), kStd: 3, tolPx: 2,
+    minMm: n('#minMm'), shiftTol: n('#shiftTol'), simThr: n('#simThr') || 0.92, border: 1.5, bg: $('#bgSel').value,
+    useL: $('#useL').checked, useAB: $('#useAB').checked, useBl: $('#useBl').checked };
 }
 const now = () => performance.now();
+const PMAX = 2.3e6; // 보정 이미지 최대 픽셀 수 (폰 처리 시간·메모리 한도)
+function pickPpm(srcPpm, areaMm2, st) { // 보정 해상도: 자동 = 촬영 해상도·처리 한도 중 작은 값 (최대 8)
+  if (st.crit === 'manual' && st.ppmSel) return st.ppmSel;
+  const a = Math.floor(srcPpm * 0.95 * 2) / 2, cap = st.crit === 'manual' ? 8 : Math.min(8, Math.floor(Math.sqrt(PMAX / Math.max(1, areaMm2)) * 2) / 2);
+  return Math.max(3, Math.min(a, cap));
+}
+const techMin = ppm => Math.ceil(2.0 / ppm * 20) / 20; // 이 해상도에서 믿을 수 있는 최소 불량 크기 (약 2픽셀, 0.05mm 단위로 올림)
+const effMin = (st, ppm) => st.crit === 'manual' ? st.minMm : Math.max(st.minMm, techMin(ppm));
 const tick = () => new Promise(r => setTimeout(r, 0));
 // 입력값 기억 (이 브라우저에만)
-const KEEP = ['#pname', '#wmm', '#thrL', '#thrAB', '#thrBl', '#minMm', '#shiftTol', '#simThr', '#ppm', '#bgSel', '#snd', '#resSel'];
-try { const sv = JSON.parse(localStorage.getItem('carton-live-settings') || '{}'); KEEP.forEach(k => { if (sv[k] != null) $(k).value = sv[k]; }); } catch (e) { }
-KEEP.forEach(k => $(k).addEventListener('change', () => { try { const o = {}; KEEP.forEach(x => o[x] = $(x).value); localStorage.setItem('carton-live-settings', JSON.stringify(o)); } catch (e) { } }));
+const KEEP = ['#pname', '#wmm', '#hmm', '#critMode', '#lightSel', '#thrL', '#thrAB', '#thrBl', '#useL', '#useAB', '#useBl', '#minMm', '#shiftTol', '#simThr', '#ppm', '#bgSel', '#snd', '#resSel'];
+const isChk = k => $(k).type === 'checkbox';
+try { const sv = JSON.parse(localStorage.getItem('carton-live-settings') || '{}'); KEEP.forEach(k => { if (sv[k] != null) { if (isChk(k)) $(k).checked = !!sv[k]; else $(k).value = sv[k]; } }); } catch (e) { }
+KEEP.forEach(k => $(k).addEventListener('change', () => { try { const o = {}; KEEP.forEach(x => o[x] = isChk(x) ? $(x).checked : $(x).value); localStorage.setItem('carton-live-settings', JSON.stringify(o)); } catch (e) { } }));
+function updUse() { // 끈 기준은 값 칸을 흐리게, 모두 끄면 경고
+  [['#useL', '#thrL'], ['#useAB', '#thrAB'], ['#useBl', '#thrBl']].forEach(([c, t]) => { $(t).disabled = !$(c).checked; });
+  $('#useWarn').style.display = ['#useL', '#useAB', '#useBl'].some(c => $(c).checked) ? 'none' : 'block';
+}
+['#useL', '#useAB', '#useBl'].forEach(c => $(c).addEventListener('change', updUse)); updUse();
 
 /* ---------- 행렬 도우미 (3x3) ---------- */
 const mul = (A, B) => A.map(r => [0, 1, 2].map(j => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
@@ -239,11 +279,36 @@ function roiLow(src, vw, vh, ra) { // 사각형 안을 가로 64칸 흑백으로
   for (let k = 0; k < 2; k++) { const t = g.slice(); for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { let sm = 0, c = 0; for (let yy = Math.max(0, y - 1); yy <= Math.min(th - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(tw - 1, x + 1); xx++) { sm += t[yy * tw + xx]; c++; } g[y * tw + x] = sm / c; } }
   return { g, tw, th };
 }
-function simBest(g, gold, tw, th) { // 카톤이 조금 어긋나 놓여도 되게 ±3칸(약 ±7mm) 옮겨 보며 가장 닮은 정도(정규화 상관)
+function simRaw(g, gold, tw, th) { // 카톤이 조금 어긋나 놓여도 되게 ±3칸(약 ±7mm) 옮겨 보며 가장 닮은 정도(정규화 상관)
   const S = 3;
   const sc = (dx, dy) => { let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; for (let y = S; y < th - S; y++) { const ro = y * tw, rt = (y + dy) * tw + dx; for (let x = S; x < tw - S; x++) { const a = gold[ro + x], b = g[rt + x]; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b; n++; } } const cov = sab - sa * sb / n, va = saa - sa * sa / n, vb = sbb - sb * sb / n; return cov / Math.sqrt(va * vb + 1e-9); };
   let best = -1, bx = 0, by = 0;
   for (let dy = -S; dy <= S; dy++) for (let dx = -S; dx <= S; dx++) { const v = sc(dx, dy); if (v > best) { best = v; bx = dx; by = dy; } }
+  return { best, bx, by };
+}
+const GMIN = 0.55, GMAX = 1.6;
+function simFit(g, gold, tw, th, bx, by, S) { // 골든 × (부드럽게 변하는 밝기 배율 4×3칸) + 오프셋 으로 현재를 맞춰 본 일치도 — 조명·그림자에 강하고, 빈 배경에서 무늬를 만들어 내지 않음
+  const w = tw - 2 * S, h = th - 2 * S, NX = 4, NY = 3, K = NX * NY + 1; let best = -1;
+  for (let dy = by - 1; dy <= by + 1; dy++) for (let dx = bx - 1; dx <= bx + 1; dx++) {
+    if (Math.abs(dx) > S || Math.abs(dy) > S) continue;
+    const M = new Float64Array(K * K), v = new Float64Array(K), ph = new Float64Array(K), id = new Int32Array(5);
+    const row = (x, y, a) => { const fx = x / (w - 1) * (NX - 1), fy = y / (h - 1) * (NY - 1), ix = Math.min(NX - 2, Math.floor(fx)), iy = Math.min(NY - 2, Math.floor(fy)), ux = fx - ix, uy = fy - iy;
+      id[0] = iy * NX + ix; ph[0] = (1 - ux) * (1 - uy) * a; id[1] = iy * NX + ix + 1; ph[1] = ux * (1 - uy) * a; id[2] = (iy + 1) * NX + ix; ph[2] = (1 - ux) * uy * a; id[3] = (iy + 1) * NX + ix + 1; ph[3] = ux * uy * a; id[4] = K - 1; ph[4] = 1; };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const a = gold[(y + S) * tw + x + S], b = g[(y + S + dy) * tw + x + S + dx]; row(x, y, a);
+      for (let p = 0; p < 5; p++) { v[id[p]] += ph[p] * b; for (let q = 0; q < 5; q++) M[id[p] * K + id[q]] += ph[p] * ph[q]; }
+    }
+    let tr = 0; for (let k = 0; k < K - 1; k++) tr += M[k * K + k]; for (let k = 0; k < K - 1; k++) M[k * K + k] += 1e-4 * tr / (K - 1);
+    for (let c = 0; c < K; c++) { let pv = c; for (let r = c + 1; r < K; r++) if (Math.abs(M[r * K + c]) > Math.abs(M[pv * K + c])) pv = r; // 가우스 소거
+      if (pv !== c) { for (let k = 0; k < K; k++) { const t = M[c * K + k]; M[c * K + k] = M[pv * K + k]; M[pv * K + k] = t; } const t = v[c]; v[c] = v[pv]; v[pv] = t; }
+      const d = M[c * K + c] || 1e-12; for (let r = c + 1; r < K; r++) { const f = M[r * K + c] / d; if (!f) continue; for (let k = c; k < K; k++) M[r * K + k] -= f * M[c * K + k]; v[r] -= f * v[c]; } }
+    const sol = new Float64Array(K); for (let r = K - 1; r >= 0; r--) { let t = v[r]; for (let k = r + 1; k < K; k++) t -= M[r * K + k] * sol[k]; sol[r] = t / (M[r * K + r] || 1e-12); }
+    const gs = Array.from(sol.slice(0, K - 1)).sort((p, q) => p - q), md = (gs[(K - 1) >> 1] + gs[K >> 1]) / 2; if (!(md > 0)) continue;
+    for (let k = 0; k < K - 1; k++) sol[k] = Math.min(GMAX * md, Math.max(GMIN * md, sol[k])); // 그림자 정도(밝기 배율 약 0.55~1.6배)만 허용 — 손·빈 곳을 '아주 어두운 조명'으로 설명하지 못하게
+    let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = gold[(y + S) * tw + x + S], b = g[(y + S + dy) * tw + x + S + dx]; row(x, y, a); let f = 0; for (let p = 0; p < 5; p++) f += ph[p] * sol[id[p]]; sa += f; sb += b; saa += f * f; sbb += b * b; sab += f * b; n++; }
+    const cov = sab - sa * sb / n, va = saa - sa * sa / n, vb = sbb - sb * sb / n, val = cov / Math.sqrt(va * vb + 1e-9); if (val > best) best = val;
+  }
   return best;
 }
 function trigUpdate(src, vw, vh) {
@@ -254,12 +319,14 @@ function trigUpdate(src, vw, vh) {
   if (!master) { trig.why = '사각형을 카톤에 맞추고 양품을 놓은 뒤 「골든 샘플 등록」'; return null; }
   if (master.mode !== 'roi') { trig.why = '사진으로 등록한 기준 — 실시간은 사각형으로 골든 샘플을 다시 등록하세요 (「지금 판정」은 사용 가능)'; return null; }
   if (!master.low || master.low.length !== n) { trig.why = '카메라 해상도가 등록 때와 다름 — 골든 샘플을 다시 등록하세요'; return null; }
-  const sim = Math.max(simBest(g, master.low, tw, th), simBest(g, master.lowF, tw, th)), thr = S().simThr;
-  trig.sim = sim;
-  const present = sim >= thr, mad = f => { let t = 0; for (let i = 0; i < n; i++) t += Math.abs(g[i] - f[i]); return t / n; };
+  const thr = S().simThr, r1 = simRaw(g, master.low, tw, th), r2 = simRaw(g, master.lowF, tw, th), rb = r1.best >= r2.best ? r1 : r2, raw = rb.best;
+  const guard = raw >= thr - 0.12; // 그대로 비교한 일치도도 어느 정도는 돼야 함 (손·장애물을 그림자로 착각하지 않게)
+  const sim = guard ? Math.max(raw, simFit(g, r1.best >= r2.best ? master.low : master.lowF, tw, th, rb.bx, rb.by, 3)) : raw; // 조명·그림자를 감안한 일치도
+  trig.sim = sim; trig.raw = raw;
+  const present = guard && sim >= thr, mad = f => { let t = 0; for (let i = 0; i < n; i++) t += Math.abs(g[i] - f[i]); return t / n; };
   trig.why = `일치도 ${sim.toFixed(2)} · ` + (present ? (still ? '판정 준비' : '움직임 감지 — 멈추면 판정') : '골든과 다름 — 카톤을 사각형에 맞추고 손을 사각형 밖으로');
   if (trig.state === 'placed') { // 치웠거나 손·장애물이 사각형 안에 들어오면 다음 판정을 기다림
-    if (sim < thr - 0.08 || mad(trig.ref) > 8) { trig.state = 'wait'; trig.stable = 0; return 'removed'; }
+    if (sim < thr - 0.08 || raw < thr - 0.2 || mad(trig.ref) > 8) { trig.state = 'wait'; trig.stable = 0; return 'removed'; }
     return null;
   }
   if (present && still) { if (++trig.stable >= 4) { trig.stable = 0; trig.state = 'placed'; trig.ref = g; return 'trigger'; } }
@@ -340,10 +407,53 @@ function drawRect(src, M, W, H) {
   rCtx.setTransform(K[0][0], K[1][0], K[0][1], K[1][1], K[0][2], K[1][2]); rCtx.drawImage(src, 0, 0);
   return rCtx.getImageData(0, 0, W, H);
 }
-function labOf(imgData, blur) {
+function labOf(imgData, blur, light) {
   const m = cv.matFromImageData(imgData), rgb = new cv.Mat(), lab = new cv.Mat();
   cv.cvtColor(m, rgb, cv.COLOR_RGBA2RGB); if (blur) cv.GaussianBlur(rgb, rgb, new cv.Size(0, 0), 0.7, 0.7);
+  lastLight = null; if (light && light !== 'off' && master && master.light) lastLight = relightRGB(rgb, master.light, light);
   cv.cvtColor(rgb, lab, cv.COLOR_RGB2Lab); m.delete(); rgb.delete(); return lab;
+}
+let lastLight = null;
+function buildLight() { // 조명 보정용: 골든 샘플을 약 1mm 칸으로 줄인 색(RGB)과 비교할 칸 표시
+  const { W, H, ppm } = master.geo, cm = master.env.cm, cell = Math.max(2, Math.round(ppm)), gw = Math.max(4, Math.round(W / cell)), gh = Math.max(4, Math.round(H / cell));
+  const lab = new cv.Mat(H, W, cv.CV_8UC3), rgb = new cv.Mat(), f = new cv.Mat(), sm = new cv.Mat(), mk = new cv.Mat(H, W, cv.CV_32F), ms = new cv.Mat();
+  lab.data.set(master.med); { const v = mk.data32F; for (let i = 0; i < W * H; i++) v[i] = cm[i] ? 1 : 0; }
+  cv.cvtColor(lab, rgb, cv.COLOR_Lab2RGB); rgb.convertTo(f, cv.CV_32F);
+  cv.resize(f, sm, new cv.Size(gw, gh), 0, 0, cv.INTER_AREA); cv.resize(mk, ms, new cv.Size(gw, gh), 0, 0, cv.INTER_AREA);
+  const gl = Float32Array.from(sm.data32F), wl = Float32Array.from(ms.data32F, x => x > 0.9 ? 1 : 0); // 칸 전체가 비교 영역인 곳만
+  [lab, rgb, f, sm, mk, ms].forEach(x => x.delete());
+  master.light = { gw, gh, gl, wl, sig: 3 * ppm / cell }; // 밝기 배율은 약 3mm 범위로 부드럽게
+}
+function relightRGB(rgb, Lg, mode) { // 현재 이미지를 골든 샘플 조명에 맞춤: 전체 색 배율 k(R,G,B) × 위치별 밝기 배율 s(x,y)
+  const { gw, gh, gl, wl, sig } = Lg, n = gw * gh, W = rgb.cols, H = rgb.rows;
+  const f = new cv.Mat(); rgb.convertTo(f, cv.CV_32F);
+  const sm = new cv.Mat(); cv.resize(f, sm, new cv.Size(gw, gh), 0, 0, cv.INTER_AREA); const c = Float32Array.from(sm.data32F); sm.delete();
+  const w = Float32Array.from(wl), k = [1, 1, 1], s = new Float32Array(n).fill(1), nm = new cv.Mat(gh, gw, cv.CV_32F), dm = new cv.Mat(gh, gw, cv.CV_32F), nb = new cv.Mat(), db = new cv.Mat();
+  let out = 0;
+  for (let it = 0; it < 3; it++) {
+    const a = [0, 0, 0], b = [0, 0, 0];
+    for (let i = 0; i < n; i++) if (w[i]) for (let ch = 0; ch < 3; ch++) { a[ch] += c[i * 3 + ch]; b[ch] += gl[i * 3 + ch]; }
+    for (let ch = 0; ch < 3; ch++) k[ch] = b[ch] > 100 ? a[ch] / b[ch] : 1;
+    const nv = nm.data32F, dv = dm.data32F; let tn = 0, td = 0;
+    for (let i = 0; i < n; i++) { const j = i * 3; nv[i] = w[i] * (c[j] / k[0] + c[j + 1] / k[1] + c[j + 2] / k[2]); dv[i] = w[i] * (gl[j] + gl[j + 1] + gl[j + 2]); tn += nv[i]; td += dv[i]; }
+    const sAll = td > 0 ? tn / td : 1;
+    if (mode === 'global') s.fill(sAll);
+    else {
+      cv.GaussianBlur(nm, nb, new cv.Size(0, 0), sig, sig); cv.GaussianBlur(dm, db, new cv.Size(0, 0), sig, sig);
+      const a1 = nb.data32F, a2 = db.data32F, lam = 20; // 비교할 칸이 적은 곳은 전체 배율 쪽으로
+      for (let i = 0; i < n; i++) s[i] = (a1[i] + lam * sAll) / (a2[i] + lam);
+    }
+    if (it === 2) break;
+    out = 0; // 주변과 12% 넘게 다른 칸(불량 후보)은 빼고 다시 계산
+    for (let i = 0; i < n; i++) { if (!wl[i]) continue; const j = i * 3; let dev = 0; for (let ch = 0; ch < 3; ch++) { const g = gl[j + ch]; if (g > 25) dev = Math.max(dev, Math.abs(c[j + ch] / (k[ch] * s[i] * g) - 1)); } w[i] = dev < 0.12 ? 1 : 0; if (!w[i]) out++; }
+  }
+  [nm, dm, nb, db].forEach(x => x.delete());
+  const sMat = cv.matFromArray(gh, gw, cv.CV_32F, Array.from(s)), sBig = new cv.Mat(); cv.resize(sMat, sBig, new cv.Size(W, H), 0, 0, cv.INTER_LINEAR); sMat.delete();
+  const fv = f.data32F, sv = sBig.data32F, i0 = 1 / k[0], i1 = 1 / k[1], i2 = 1 / k[2]; // 메모리 할당이 끝난 뒤 읽기
+  for (let i = 0, j = 0; i < W * H; i++, j += 3) { const q = 1 / sv[i]; fv[j] *= q * i0; fv[j + 1] *= q * i1; fv[j + 2] *= q * i2; }
+  f.convertTo(rgb, cv.CV_8U); f.delete(); sBig.delete();
+  let sMin = 9, sMax = 0; for (let i = 0; i < n; i++) if (wl[i]) { if (s[i] < sMin) sMin = s[i]; if (s[i] > sMax) sMax = s[i]; }
+  return { k: k.map(x => +x.toFixed(3)), sMin: +sMin.toFixed(3), sMax: +sMax.toFixed(3), out };
 }
 function lOfLab(lab) { const ch = new cv.MatVector(); cv.split(lab, ch); const L = new cv.Mat(); ch.get(0).convertTo(L, cv.CV_32F); for (let i = 0; i < 3; i++) ch.get(i).delete(); ch.delete(); return L; }
 function innerMask(W, H, b) { const m = new cv.Mat(H, W, cv.CV_8U, new cv.Scalar(0)); if (W > 2 * b && H > 2 * b) { const r = m.roi(new cv.Rect(b, b, W - 2 * b, H - 2 * b)); r.setTo(new cv.Scalar(255)); r.delete(); } return m; }
@@ -356,14 +466,14 @@ function ncc(A, B, mask) {
 }
 
 /* ---------- 한 장 처리: 꼭짓점 → 방향·위치 맞춤 → 보정 Lab ---------- */
-function prepare(snap, vw, vh, ref, st, geo0) {
+function prepare(snap, vw, vh, ref, st, geo0, light) {
   const t = [now()];
   const { C, w, h } = findCarton(snap, vw, vh, st.bg); t.push(now());
   let geo = ref ? ref.geo : geo0;
   if (!geo) {
-    const srcPpm = w / st.widthMm, ppm = st.ppmSel || Math.max(3, Math.min(8, Math.floor(srcPpm * 0.95 * 2) / 2));
-    const hMm = st.widthMm * h / w, r4 = v => 4 * Math.round(v / 4);
-    geo = { ppm, srcPpm, widthMm: st.widthMm, hMm, W: r4(st.widthMm * ppm), H: r4(hMm * ppm), b: Math.round(st.border * ppm) };
+    const srcPpm = w / st.widthMm, mH = st.widthMm * h / w, okH = st.heightMm > 0 && Math.abs(st.heightMm / mH - 1) < 0.1; // 짧은 변: 입력값이 사진 비율과 10% 안이면 입력값 사용
+    const hMm = okH ? st.heightMm : mH, ppm = pickPpm(srcPpm, st.widthMm * hMm, st), r4 = v => 4 * Math.round(v / 4);
+    geo = { ppm, srcPpm, widthMm: st.widthMm, hMm, W: r4(st.widthMm * ppm), H: r4(hMm * ppm), b: Math.round(st.border * ppm), note: st.heightMm > 0 && !okH ? `짧은 변 설정(${st.heightMm}mm)이 사진 속 비율(${mH.toFixed(0)}mm)과 달라 사진 비율을 사용 — 카톤 크기 확인` : '' };
   }
   const { W, H } = geo, srcPpm = w / geo.widthMm;
   let M = affineLS(C, [[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1]]);
@@ -371,7 +481,7 @@ function prepare(snap, vw, vh, ref, st, geo0) {
   if (ref) ({ M, Wf, flipped } = alignTo(snap, M, ref, W, H));
   t.push(now());
   const full = drawRect(snap, M, W, H); t.push(now());
-  return { lab: labOf(full, true), full, geo, Wf, srcPpm, flipped, t, F: M, C };
+  return { lab: labOf(full, true, light), full, geo, Wf, srcPpm, flipped, t, F: M, C };
 }
 function alignTo(snap, M, ref, W, H, inv) { // 골든에 위치·각도 맞춤: 180도 뒤집힘 확인 → 대략 위치(1/4) → 정밀(ECC, 1/2)
   let Wf, flipped = false;
@@ -404,11 +514,11 @@ function alignTo(snap, M, ref, W, H, inv) { // 골든에 위치·각도 맞춤: 
     }
   return { M, Wf, flipped };
 }
-function prepareROI(snap, vw, vh, ref, st, ra) { // 사각형 안만 잘라 골든 좌표로
+function prepareROI(snap, vw, vh, ref, st, ra, light) { // 사각형 안만 잘라 골든 좌표로
   const t = [now()], R = roiPx(ra, vw, vh); t.push(now());
   let geo = ref ? ref.geo : null;
   if (!geo) {
-    const srcPpm = Math.max(R.rw, R.rh) / st.widthMm, ppm = st.ppmSel || Math.max(3, Math.min(8, Math.floor(srcPpm * 0.95 * 2) / 2)), r4 = v => Math.max(32, 4 * Math.round(v / 4));
+    const srcPpm = Math.max(R.rw, R.rh) / st.widthMm, ppm = pickPpm(srcPpm, (R.rw / srcPpm) * (R.rh / srcPpm), st), r4 = v => Math.max(32, 4 * Math.round(v / 4));
     geo = { mode: 'roi', ppm, srcPpm, widthMm: st.widthMm, W: r4(R.rw * ppm / srcPpm), H: r4(R.rh * ppm / srcPpm), b: Math.round(st.border * ppm) };
   }
   const { W, H } = geo, srcPpm = Math.max(R.rw, R.rh) / geo.widthMm * (geo.k || 1);
@@ -417,7 +527,7 @@ function prepareROI(snap, vw, vh, ref, st, ra) { // 사각형 안만 잘라 골�
   if (ref) ({ M, Wf, flipped } = alignTo(snap, M, ref, W, H, true));
   t.push(now());
   const full = drawRect(snap, M, W, H); t.push(now());
-  return { lab: labOf(full, true), full, geo, Wf, srcPpm, flipped, t, F: M };
+  return { lab: labOf(full, true, light), full, geo, Wf, srcPpm, flipped, t, F: M };
 }
 function dispMm(Wf, geo) {
   const { W, H, b, ppm } = geo; let mx = 0;
@@ -493,8 +603,13 @@ function buildEnvelope() {
         master.edge = { ...ed, bL, bA, bB, dL };
         // 축척 보정: 사각형이 카톤보다 크면 '카톤 가로 길이'를 사각형 크기로 보면 mm가 틀림 → 보이는 카톤 테두리 사이 거리로 다시 계산
         const md2 = a => { const v = a.map(e => e[1]).sort((p, q) => p - q); return v.length >= 3 ? v[v.length >> 1] : null; };
-        const [e1, e2] = W >= H ? [md2(ed.L), md2(ed.R)] : [md2(ed.T), md2(ed.B)];
-        if (e1 !== null && e2 !== null) { const kk = (e2 - e1 + 1) / st.widthMm / master.geo.ppm0; if (kk > 0.4 && kk < 1.02) { master.geo.k = kk; master.geo.ppm = ppm = master.geo.ppm0 * kk; master.bgNote = `카톤 크기로 축척 보정 (${ppm.toFixed(1)}px/mm)`; } } }
+        const sz = master.size || { L: master.geo.widthMm, S: st.heightMm }, longX = W >= H, dX = longX ? sz.L : sz.S, dY = longX ? sz.S : sz.L, p0 = master.geo.ppm0;
+        const xL = md2(ed.L), xR = md2(ed.R), yT = md2(ed.T), yB = md2(ed.B);
+        const kx = xL !== null && xR !== null && dX > 0 ? (xR - xL + 1) / dX / p0 : null, ky = yT !== null && yB !== null && dY > 0 ? (yB - yT + 1) / dY / p0 : null;
+        let kk = null, warn = '';
+        if (kx && ky) { if (Math.abs(kx / ky - 1) < 0.06) kk = (kx + ky) / 2; else { kk = longX ? kx : ky; warn = ` — 긴 변·짧은 변 비율이 설정(${sz.L}×${sz.S}mm)과 실제(약 ${((xR - xL + 1) / kk / p0).toFixed(0)}×${((yB - yT + 1) / kk / p0).toFixed(0)}mm)가 달라 긴 변으로만 보정, 카톤 크기를 확인하세요`; } }
+        else kk = kx || ky;
+        if (kk && kk > 0.4 && kk < 1.02) { master.geo.k = kk; master.geo.ppm = ppm = p0 * kk; master.bgNote = `카톤 크기로 축척 보정 (${ppm.toFixed(1)}px/mm)` + warn; } }
       const kr = 2 * (Math.round(0.6 * ppm) + st.tolPx) + 1, kb = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(kr, kr)), bgd = new cv.Mat(); cv.dilate(bg, bgd, kb);
       const dv = bgd.data, cm2 = cm.slice(); let keep = 0; for (let i = 0; i < P; i++) { if (dv[i]) cm2[i] = 0; keep += cm2[i]; }
       if (keep > 0.2 * P) { cm.set(cm2); master.bgNote = (master.bgNote ? master.bgNote + ', ' : '') + `배경·테두리 제외 (비교 면적 ${Math.round(100 * keep / P)}%)`; } else master.bgNote = '배경 구분이 어려워 사각형 안 전체를 비교';
@@ -502,7 +617,7 @@ function buildEnvelope() {
     }
   }
   const cmB = cm.slice(); { const e = Math.round(1.0 * ppm); const m = new cv.Mat(H, W, cv.CV_8U), er = new cv.Mat(), k = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(2 * e + 1, 2 * e + 1)); m.data.set(cm); cv.erode(m, er, k); cmB.set(er.data); [m, er, k].forEach(x => x.delete()); } // 흐린 비교는 1mm 더 안쪽만
-  env.cm = cm; env.cmB = cmB;
+  env.cm = cm; env.cmB = cmB; master.env = env; buildLight();
   if (master.mode === 'roi' && master.ref) { const m = new cv.Mat(H, W, cv.CV_8U); { const v = m.data; for (let i = 0; i < P; i++) v[i] = cm[i] ? 255 : 0; } const h2 = new cv.Mat(); cv.resize(m, h2, new cv.Size(master.ref.LH.cols, master.ref.LH.rows), 0, 0, cv.INTER_NEAREST); master.ref.mH.delete(); master.ref.mH = h2; m.delete(); } // 정렬은 배경·테두리 빼고 인쇄만 보고 맞춤
   const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { const i = y * W + x; if (!cm[i]) continue; const j = i * 3; hist[0][master.med[j]]++; hist[1][master.med[j + 1]]++; hist[2][master.med[j + 2]]++; }
@@ -526,13 +641,14 @@ async function registerGold(frames, vw, vh, name, ra) { // frames: 같은 양품
   const N = labs[0].length, n = labs.length, mean = new Uint8Array(N), noise = n > 1 ? new Uint8Array(N) : null;
   for (let i = 0; i < N; i++) { let s = 0, s2 = 0; for (let k = 0; k < n; k++) { const x = labs[k][i]; s += x; s2 += x * x; } const m = s / n; mean[i] = Math.round(m); if (noise) noise[i] = Math.min(255, Math.round(Math.sqrt(Math.max(0, s2 / n - m * m)))); }
   if (master) freeRef(master.ref);
-  master = { name, mode: ra ? 'roi' : 'outline', geo: p0.geo, stack: [mean], noise };
+  master = { name, mode: ra ? 'roi' : 'outline', geo: p0.geo, stack: [mean], noise, size: { L: st.widthMm, S: st.heightMm } };
   if (ra) { master.roi = { ...ra }; const lw = roiLow(frames[0], vw, vh, ra); master.low = lw.g; master.lowF = lw.g.slice().reverse(); }
   computeMaster(); saveMaster();
   lastInsp = null; $('#addBtn').disabled = true;
-  setSig('ok', '등록', `골든 샘플 등록 완료 — ${p0.geo.W}×${p0.geo.H}px (${+p0.geo.ppm.toFixed(1)}px/mm), ${n}프레임 평균, ${((now() - t0) / 1000).toFixed(1)}초. ` + (master.bgNote ? master.bgNote + '. ' : '') + (ra ? '사각형이 고정됐습니다. 카톤을 사각형에 맞춰 놓고 손을 빼면 자동 판정합니다.' : '검사 사진을 찍으세요.'));
+  setSig('ok', '등록', `골든 샘플 등록 완료 — ${p0.geo.W}×${p0.geo.H}px (${+p0.geo.ppm.toFixed(1)}px/mm), ${n}프레임 평균, ${((now() - t0) / 1000).toFixed(1)}초. ` + (master.bgNote ? master.bgNote + '. ' : '') + (p0.geo.note ? p0.geo.note + '. ' : '') + (ra ? '사각형이 고정됐습니다. 카톤을 사각형에 맞춰 놓고 손을 빼면 자동 판정합니다.' : '검사 사진을 찍으세요.'));
   drawOverlay(null);
   $('#mRes').textContent = (p0.srcPpm * (p0.geo.k || 1)).toFixed(1) + ' px/mm';
+  updAuto();
   if (p0.srcPpm * (p0.geo.k || 1) < 6) log('촬영 해상도가 1mm당 6픽셀 미만입니다. 0.3mm 불량은 놓칠 수 있습니다. 카톤이 화면에 더 크게 나오게 하거나 4K를 쓰세요.');
   $('#pTestBtn').classList.remove('off');
 }
@@ -559,7 +675,7 @@ async function refreshSaved() {
   catch (e) { $('#saved').innerHTML = '<option value="">(이 화면에서는 저장 불가)</option>'; }
 }
 async function saveMaster() {
-  try { await idb('readwrite', s => s.put({ name: master.name, mode: master.mode, geo: master.geo, stack: master.stack, noise: master.noise, roi: master.roi, low: master.low, lowF: master.lowF, saved: Date.now() })); await refreshSaved(); $('#saved').value = master.name; }
+  try { await idb('readwrite', s => s.put({ name: master.name, mode: master.mode, geo: master.geo, size: master.size, stack: master.stack, noise: master.noise, roi: master.roi, low: master.low, lowF: master.lowF, saved: Date.now() })); await refreshSaved(); $('#saved').value = master.name; }
   catch (e) { log('기준을 이 브라우저에 저장하지 못했습니다 (새로고침하면 다시 등록해야 함).'); }
 }
 $('#loadBtn').addEventListener('click', async () => {
@@ -567,9 +683,9 @@ $('#loadBtn').addEventListener('click', async () => {
   try {
     const it = await idb('readonly', s => s.get(name)); if (!it) return;
     if (master) freeRef(master.ref);
-    master = { name: it.name, mode: it.mode || 'outline', geo: it.geo, stack: it.stack, noise: it.noise, roi: it.roi, low: it.low, lowF: it.lowF }; computeMaster();
+    master = { name: it.name, mode: it.mode || 'outline', geo: it.geo, size: it.size, stack: it.stack, noise: it.noise, roi: it.roi, low: it.low, lowF: it.lowF }; computeMaster();
     if (master.mode === 'roi') { roi = { ...master.roi }; saveRoi(); } trigReset(); drawOverlay(null);
-    $('#pname').value = it.name; $('#wmm').value = it.geo.widthMm; $('#pTestBtn').classList.remove('off');
+    $('#pname').value = it.name; $('#wmm').value = it.size ? it.size.L : it.geo.widthMm; if (it.size && it.size.S) $('#hmm').value = it.size.S; updAuto(); $('#pTestBtn').classList.remove('off');
     setSig('', '대기', `'${it.name}' 기준을 불러왔습니다 — 카톤을 놓으면 자동 판정`);
   } catch (e) { log('불러오기 실패: ' + e); }
 });
@@ -578,7 +694,7 @@ $('#delBtn').addEventListener('click', async () => { const name = $('#saved').va
 /* ---------- 검사 ---------- */
 function inspect(snap, vw, vh) {
   const st = S(), t0 = now();
-  const p = master.mode === 'roi' ? prepareROI(snap, vw, vh, master.ref, st, master.roi) : prepare(snap, vw, vh, master.ref, st);
+  const p = master.mode === 'roi' ? prepareROI(snap, vw, vh, master.ref, st, master.roi, st.light) : prepare(snap, vw, vh, master.ref, st, null, st.light), light = lastLight;
   const { W, H, b, ppm } = master.geo, P = W * H, env = master.env;
   const mk = new cv.Mat(H, W, cv.CV_8U, new cv.Scalar(0)), lab = p.lab.data, md = mk.data;
   const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
@@ -587,12 +703,12 @@ function inspect(snap, vw, vh) {
   const ts = hist.map(h => pct(h, [0.05, 0.5, 0.95])), rs = env.stat;
   const g = ts[0][2] - ts[0][0] > 5 ? (rs[0][2] - rs[0][0]) / (ts[0][2] - ts[0][0]) : 1, l0 = ts[0][0], r0 = rs[0][0];
   const da = rs[1][1] - ts[1][1], db = rs[2][1] - ts[2][1];
-  const flags = new Uint8Array(P), [loL, loA, loB] = env.lo, [hiL, hiA, hiB] = env.hi;
+  const flags = new Uint8Array(P), [loL, loA, loB] = env.lo, [hiL, hiA, hiB] = env.hi, useL = st.useL, useAB = st.useAB; // '사용' 체크를 끈 비교는 건너뜀
   for (let i = 0; i < P; i++) {
     if (!cm[i]) continue;
     const j = i * 3, L = (lab[j] - l0) * g + r0, A = lab[j + 1] + da, B = lab[j + 2] + db; let f = 0;
-    if (L < loL[i]) f = 1; else if (L > hiL[i]) f = 2;
-    if (A < loA[i] || A > hiA[i] || B < loB[i] || B > hiB[i]) f |= 4;
+    if (useL) { if (L < loL[i]) f = 1; else if (L > hiL[i]) f = 2; }
+    if (useAB && (A < loA[i] || A > hiA[i] || B < loB[i] || B > hiB[i])) f |= 4;
     if (f) { flags[i] = f; md[i] = 255; }
   }
   const labCopy = new Uint8Array(p.lab.data);
@@ -619,7 +735,7 @@ function inspect(snap, vw, vh) {
   cv.GaussianBlur(sm, sm, new cv.Size(0, 0), sg, sg); cv.GaussianBlur(sw, sw, new cv.Size(0, 0), sg, sg);
   { const a1 = sm.data32F, a2 = sw.data32F; for (let i = 0; i < a1.length; i++) a1[i] = a2[i] > 1e-3 ? a1[i] / a2[i] : 0; }
   cv.resize(sm, big, new cv.Size(W, H), 0, 0, cv.INTER_LINEAR);
-  { const dv = Dm.data32F, bv = big.data32F, gmv = env.gm, md2 = mk.data, tB = st.thrBl;
+  if (st.useBl) { const dv = Dm.data32F, bv = big.data32F, gmv = env.gm, md2 = mk.data, tB = st.thrBl;
     for (let i = 0; i < P; i++) {
       if (!cmB[i]) continue;
       const d = dv[i] - bv[i], al = tB + 1.2 * gmv[i];
@@ -632,7 +748,7 @@ function inspect(snap, vw, vh) {
   const gk = Math.max(3, Math.round(ppm) | 1), kg = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(gk, gk)), grp = new cv.Mat();
   cv.dilate(mk, grp, kg);
   const lbl = new cv.Mat(), sts = new cv.Mat(), cen = new cv.Mat(), n = cv.connectedComponentsWithStats(grp, lbl, sts, cen, 8, cv.CV_32S);
-  const minPx = Math.max(3, 0.5 * Math.PI * (st.minMm * ppm / 2) ** 2), defects = [], LB = lbl.data32S, SD = sts.data32S, MK = mk.data;
+  const minPx = Math.max(3, 0.5 * Math.PI * (effMin(st, ppm) * ppm / 2) ** 2), defects = [], LB = lbl.data32S, SD = sts.data32S, MK = mk.data;
   for (let c = 1; c < n && defects.length < 200; c++) {
     const gx = SD[c * 5], gy = SD[c * 5 + 1], gw = SD[c * 5 + 2], gh = SD[c * 5 + 3];
     let area = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, sx0 = 1e9, sy0 = 1e9, sx1 = -1, sy1 = -1, nS = 0, rs = 0; const cnt = [0, 0, 0], cb = [0, 0, 0];
@@ -644,7 +760,7 @@ function inspect(snap, vw, vh) {
     if (area < minPx) continue;
     const sharp = nS >= 0.3 * area; // 선명한 비교가 주로 잡은 불량(점 등)은 그 범위로, 아니면(옅은 얼룩·누락) 전체 범위로
     if (sharp) { x0 = sx0; x1 = sx1; y0 = sy0; y1 = sy1; }
-    const kind = sharp ? ['D', 'B', 'C'][cnt.indexOf(Math.max(...cnt))] : (rs > 0 ? 'B' : 'D');
+    const kind = sharp ? ['D', 'B', 'C'][cnt.indexOf(Math.max(...cnt))] : (rs > 0 ? 'b' : 'd'); // 대문자 = 선명한 비교(밝기·색), 소문자 = 옅은 얼룩·누락 비교
     defects.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, area, kind, size: Math.max(x1 - x0 + 1, y1 - y0 + 1) / ppm, cx: (x0 + x1) / 2 / ppm, cy: (y0 + y1) / 2 / ppm });
   }
   defects.sort((a, c) => c.area - a.area);
@@ -653,7 +769,7 @@ function inspect(snap, vw, vh) {
   if (shift != null && shift > st.shiftTol) reasons.push('밀림');
   if (defects.length) reasons.push('불량');
   if (p.srcPpm < ppm * 0.95) reasons.push('해상도 부족');
-  return { verdict: reasons.length ? 'NG' : 'OK', reasons, defects, shift, steps: [p.t[0] - t0, p.t[1] - p.t[0], p.t[2] - p.t[1], p.t[3] - p.t[2], tEnd - p.t[3]], total: tEnd - t0, full: p.full, F: p.F, srcPpm: p.srcPpm, lab: labCopy };
+  return { verdict: reasons.length ? 'NG' : 'OK', reasons, defects, shift, steps: [p.t[0] - t0, p.t[1] - p.t[0], p.t[2] - p.t[1], p.t[3] - p.t[2], tEnd - p.t[3]], total: tEnd - t0, full: p.full, F: p.F, srcPpm: p.srcPpm, lab: labCopy, light };
 }
 
 /* ---------- 결과 표시 ---------- */
@@ -695,11 +811,29 @@ ov.addEventListener('pointermove', e => {
   let x0 = r0.x, y0 = r0.y, x1 = r0.x + r0.w, y1 = r0.y + r0.h;
   if (d.mode === 'move') { const dx = Math.min(1 - x1, Math.max(-x0, u - d.u0)), dy = Math.min(1 - y1, Math.max(-y0, v - d.v0)); x0 += dx; x1 += dx; y0 += dy; y1 += dy; }
   else if (d.mode === 'new') { x0 = cl(Math.min(d.u0, u)); x1 = cl(Math.max(d.u0, u)); y0 = cl(Math.min(d.v0, v)); y1 = cl(Math.max(d.v0, v)); }
+  else if (r0.ar) { // 카톤 비율 고정: 반대쪽 모서리를 기준으로 가로에 맞춰 세로를 정함
+    const vw = vid.videoWidth, vh = vid.videoHeight, ax = d.mode[1] === 'l' ? x1 : x0, ay = d.mode[0] === 't' ? y1 : y0;
+    let wn = Math.max(MIN, Math.abs(u - ax)), hn = wn * vw / (r0.ar * vh);
+    const wMax = d.mode[1] === 'l' ? ax : 1 - ax, hMax = d.mode[0] === 't' ? ay : 1 - ay, f = Math.min(1, wMax / wn, hMax / hn); wn *= f; hn *= f;
+    if (d.mode[1] === 'l') x0 = ax - wn; else x1 = ax + wn; if (d.mode[0] === 't') y0 = ay - hn; else y1 = ay + hn;
+  }
   else { if (d.mode[1] === 'l') x0 = cl(Math.min(u, x1 - MIN)); else x1 = cl(Math.max(u, x0 + MIN)); if (d.mode[0] === 't') y0 = cl(Math.min(v, y1 - MIN)); else y1 = cl(Math.max(v, y0 + MIN)); }
   if (x1 - x0 < MIN || y1 - y0 < MIN) return;
-  roi = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; drawOverlay(null); e.preventDefault();
+  roi = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; if (r0.ar && d.mode !== 'new') roi.ar = r0.ar; drawOverlay(null); e.preventDefault();
 });
-const endDrag = () => { if (drag) { drag = null; saveRoi(); trigReset(); } };
+const endDrag = () => { if (drag) { drag = null; saveRoi(); trigReset(); updAuto(); } };
+$('#ratioBtn').addEventListener('click', () => { // 사각형 = 카톤보다 사방 약 3mm 큰 비율 (지금 사각형의 긴 변 길이·가운데 유지)
+  if (!vid.videoWidth) { log('카메라를 켠 뒤 누르세요.'); return; }
+  if (!roiEditable()) { log('사각형이 고정돼 있습니다 — 「사각형 수정」을 누른 뒤 다시 누르세요.'); return; }
+  const st = S(); if (!(st.heightMm > 0)) { log('카톤 짧은 변을 입력하세요.'); return; }
+  const vw = vid.videoWidth, vh = vid.videoHeight, R = roiPx(roi, vw, vh), land = R.rw >= R.rh, ar = (st.widthMm + 6) / (st.heightMm + 6), lp = Math.max(R.rw, R.rh);
+  let wp = land ? lp : lp / ar, hp = land ? lp / ar : lp; const f = Math.min(1, 0.98 * vw / wp, 0.98 * vh / hp); wp *= f; hp *= f;
+  const x = Math.min(vw - wp, Math.max(0, R.rx + R.rw / 2 - wp / 2)), y = Math.min(vh - hp, Math.max(0, R.ry + R.rh / 2 - hp / 2));
+  roi = { x: x / vw, y: y / vh, w: wp / vw, h: hp / vh, ar: wp / hp }; saveRoi(); trigReset(); drawOverlay(null); updAuto();
+  log('사각형을 카톤 비율로 맞췄습니다. 모서리를 끌어 카톤이 사각형 안에 사방 조금씩 여유 있게 들어오도록 크기를 맞추세요 (비율은 유지됨).');
+});
+['#wmm', '#hmm', '#minMm', '#critMode', '#ppm'].forEach(id => $(id).addEventListener('input', updAuto));
+['#critMode', '#ppm', '#minMm'].forEach(id => $(id).addEventListener('change', () => { if (master) buildEnvelope(); }));
 ov.addEventListener('pointerup', endDrag); ov.addEventListener('pointercancel', endDrag);
 window.addEventListener('resize', () => drawOverlay(lastDraw));
 function showResult(r, snapMs, label) {
@@ -712,7 +846,7 @@ function showResult(r, snapMs, label) {
   setSig(r.verdict === 'OK' ? 'ok' : 'ng', r.verdict, `#${r.idx} · ${(r.total / 1000).toFixed(2)}초` + (r.verdict === 'NG' ? ` · ${r.reasons.join('·')}${det ? ' — ' + det : ''}${r.reasons.includes('밀림') ? ` (밀림 ${r.shift.toFixed(2)}mm)` : ''}` : ''));
   feedback(r.verdict === 'OK');
   const tr = document.createElement('tr');
-  [r.idx, r.time + (label ? ' ' + label : ''), r.verdict, r.shift == null ? '측정 안 함' : r.shift.toFixed(2) + 'mm', r.defects.length ? `${r.defects.length}건: ${det}` : (r.reasons.length ? r.reasons.join('·') : '없음'), Math.round(r.total) + 'ms'].forEach((v, i) => { const td = document.createElement('td'); td.textContent = v; if (i === 2) td.className = 'tag ' + v; if (i === 0 || i === 5) td.className = 'n'; tr.append(td); });
+  [r.idx, r.time + (label ? ' ' + label : ''), r.verdict, r.shift == null ? '측정 안 함' : r.shift.toFixed(2) + 'mm', (r.defects.length ? `${r.defects.length}건: ${det}` : (r.reasons.length ? r.reasons.join('·') : '없음')) + (r.light && (r.light.sMin < 0.9 || r.light.sMax > 1.1 || r.light.k.some(x => Math.abs(x - 1) > 0.05)) ? ` · 조명 보정 ${Math.round(r.light.sMin * 100)}~${Math.round(r.light.sMax * 100)}%` : ''), Math.round(r.total) + 'ms'].forEach((v, i) => { const td = document.createElement('td'); td.textContent = v; if (i === 2) td.className = 'tag ' + v; if (i === 0 || i === 5) td.className = 'n'; tr.append(td); });
   const td = document.createElement('td'); thumbs.forEach(u => { const im = new Image(); im.src = u; im.alt = '불량 확대'; td.append(im); }); tr.append(td);
   const tb = $('#tbody'); tb.prepend(tr); while (tb.rows.length > 100) tb.deleteRow(-1);
   const tt = results.map(x => x.total), ok = results.filter(x => x.verdict === 'OK').length;
@@ -792,6 +926,7 @@ async function startCam() {
   catch (e) { camFail(`카메라를 켜지 못했습니다 (${e.name || ''}). Claude 화면 안에서는 보안상 카메라가 막혀 있습니다 — 아래 사진 모드를 쓰거나, 이 페이지를 https 주소에 올려 휴대폰 Chrome으로 여세요.`); return; }
   vid.srcObject = stream; try { await vid.play(); } catch (e) { }
   await new Promise(r => { if (vid.videoWidth) r(); else vid.onloadedmetadata = () => r(); });
+  updAuto();
   $('#camBox').style.aspectRatio = `${vid.videoWidth} / ${vid.videoHeight}`;
   const tr = stream.getVideoTracks()[0], s = tr.getSettings ? tr.getSettings() : {}, caps = tr.getCapabilities ? tr.getCapabilities() : {};
   const keys = ['exposureMode', 'exposureTime', 'iso', 'whiteBalanceMode', 'colorTemperature', 'focusMode', 'focusDistance', 'zoom', 'torch'];
@@ -866,7 +1001,8 @@ $('#copyBtn').addEventListener('click', async () => {
 });
 window.__heap = () => (cv && cv.HEAPU8 ? cv.HEAPU8.length : -1);
 window.__setRoi = r => { roi = r; saveRoi(); trigReset(); drawOverlay(null); };
-window.__state = () => ({ sim: +trig.sim.toFixed(3), why: trig.why, n: results.length, rows: results.map(r => ({ tc: +(r.tc || 0).toFixed(1), v: r.verdict, shift: r.shift == null ? null : +r.shift.toFixed(3), d: r.defects.map(d => [d.kind, +d.size.toFixed(2), +d.cx.toFixed(1), +d.cy.toFixed(1)]), ms: Math.round(r.total) })), gold: master && master.stack.length, sig: sigTxt.textContent });
+updAuto();
+window.__state = () => ({ sim: +trig.sim.toFixed(3), why: trig.why, n: results.length, rows: results.map(r => ({ tc: +(r.tc || 0).toFixed(1), v: r.verdict, shift: r.shift == null ? null : +r.shift.toFixed(3), d: r.defects.map(d => [d.kind, +d.size.toFixed(2), +d.cx.toFixed(1), +d.cy.toFixed(1)]), ms: Math.round(r.total), light: r.light })), gold: master && master.stack.length, sig: sigTxt.textContent });
 window.__cvLoaded = async () => {
   let c = window.cv;
   try {
