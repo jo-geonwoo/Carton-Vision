@@ -29,6 +29,7 @@ h1{font-size:clamp(20px,5vw,28px);line-height:1.1;margin:2px 0 8px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
 button,label.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 16px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);font:600 15px/1 inherit;cursor:pointer}
 button.ghost,label.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.ghost.on{background:#ffd400;color:#000;border-color:#c89600}
 label.btn input{display:none}
 button:disabled,label.btn.off{opacity:.4;pointer-events:none}
 :focus-visible{outline:3px solid #3a7bd5;outline-offset:2px}
@@ -75,6 +76,7 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
   <button id="goldBtn" type="button" disabled>골든 샘플 등록</button>
   <button class="ghost" id="roiBtn" type="button" disabled>사각형 수정</button>
   <button class="ghost" id="addBtn" type="button" disabled>방금 카톤을 양품으로 추가</button>
+  <button class="ghost" id="learnBtn" type="button" disabled>양품 여러 장 학습</button>
   <button class="ghost" id="nowBtn" type="button" disabled>지금 판정</button>
   <button class="ghost" id="diagBtn" type="button" disabled>인식 확인</button>
 </div>
@@ -115,7 +117,10 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
   <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>시각</th><th>판정</th><th>인쇄 밀림</th><th>불량</th><th>처리</th><th>불량 확대</th></tr></thead><tbody id="tbody"></tbody></table></div>
 </details>
 
-<details><summary>골든 샘플 (보정된 기준 이미지 — 어둡게 칠한 곳은 비교 안 함)</summary><div id="gold"><p class="note">등록하면 표시됩니다.</p></div></details>
+<details id="goldBox"><summary>골든 샘플 · 검사 영역 지정 (박·홀로그램·반사 부분)</summary>
+  <div class="row" style="margin:8px 0"><button class="ghost" id="zLoose" type="button">느슨하게 영역 그리기</button><button class="ghost" id="zSkip" type="button">제외 영역 그리기</button><button class="ghost" id="zUndo" type="button">마지막 영역 지우기</button><button class="ghost" id="zClear" type="button">영역 모두 지우기</button></div>
+  <p class="note" id="zoneNote">그림 색: 보랏빛으로 어두움 = 비교 안 함(배경·테두리), <b style="color:#b8860b">노랑</b> = 느슨하게, <b>회색</b> = 제외, <b style="color:#e06a00">주황 점</b> = 학습한 양품끼리 차이가 큰 곳(자동으로 허용 범위가 넓어진 곳).</p>
+  <div id="gold"><p class="note">등록하면 표시됩니다.</p></div></details>
 
 <details><summary>카메라 설정</summary>
   <div class="grid">
@@ -131,6 +136,7 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
   <div class="grid">
     <div><label for="critMode">기준 정하는 방식</label><select id="critMode"><option value="auto">자동 (카톤 크기·해상도에 맞춤)</option><option value="manual">수동</option></select></div>
     <div><label for="lightSel">조명·그림자 보정</label><select id="lightSel"><option value="local">그림자까지 보정 (권장)</option><option value="global">전체 밝기·색만 보정</option><option value="off">보정 안 함</option></select></div>
+    <div><label for="learnN">한 번에 학습할 양품 장수</label><input id="learnN" type="number" min="1" max="9" step="1" value="5"></div>
     <div><label for="thrL">밝기 차이 기준</label><input id="thrL" type="number" value="15" step="1"><label class="use"><input type="checkbox" id="useL" checked> 사용</label></div>
     <div><label for="thrAB">색 차이 기준</label><input id="thrAB" type="number" value="10" step="1"><label class="use"><input type="checkbox" id="useAB" checked> 사용</label></div>
     <div><label for="thrBl">옅은 얼룩·누락 기준</label><input id="thrBl" type="number" value="6" step="0.5"><label class="use"><input type="checkbox" id="useBl" checked> 사용</label></div>
@@ -146,6 +152,10 @@ td img{width:68px;height:68px;border-radius:6px;margin:2px 4px 0 0;image-renderi
   <dl class="help">
     <dt>카톤 크기 (긴 변·짧은 변) <span>위 '품목·카톤 크기' 칸</span></dt>
     <dd>mm 단위(불량 크기, 인쇄 밀림)를 계산하는 기준이고, 아래 '자동' 기준의 근거입니다. 사각형을 카톤보다 조금 크게 그려 <b>테두리와 배경이 보이면</b> 긴 변·짧은 변 테두리 사이 거리로 자동 보정하고, 두 비율이 설정과 다르면 등록 메시지로 알려 줍니다 (크기 입력 실수 확인용). 사각형이 <b>카톤 안쪽</b>이면 사각형의 긴 변을 '긴 변' 길이로 봅니다. 「사각형을 카톤 비율로 맞추기」를 누르면 사각형이 카톤보다 사방 약 3mm 큰 비율로 바뀌고, 이후 모서리를 끌어도 비율이 유지됩니다 (바깥에서 새로 그리면 해제). 크기를 바꾸면 골든 샘플을 다시 등록하세요. 크기는 품목별 기준과 함께 저장됩니다.</dd>
+    <dt>양품 여러 장 학습 <span>기본 5장, 최대 9장</span></dt>
+    <dd>골든 샘플 1장만으로는 유광 라미네이트 반사, 은박 밝기처럼 <b>양품끼리도 원래 다른 부분</b>을 모릅니다. 「양품 여러 장 학습」을 누르고, 눈으로 확인한 양품을 <b>실제 작업처럼</b> (위치·각도를 평소만큼 다르게) 한 장씩 놓으면, 판정 대신 기준에 넣습니다. 이후에는 학습한 양품들이 보여 준 범위 + 기준값까지는 정상으로 봅니다 (골든 샘플 그림에서 주황 점이 그 부분). 불량을 학습시키면 그 불량을 못 잡게 되니 꼭 양품만 쓰세요. 기준은 골든 포함 최대 10장이며 넘으면 오래된 추가분부터 바뀝니다. 학습 중 다시 누르면 그때까지 놓은 것만 넣고 끝냅니다.</dd>
+    <dt>검사 영역 지정 <span>골든 샘플 칸</span></dt>
+    <dd>학습으로도 안 되는 곳(홀로그램처럼 볼 때마다 무늬·색이 바뀌는 곳)은 골든 샘플 그림 위에 직접 영역을 그립니다. <b>느슨하게</b>: 반사로 출렁이는 전체 밝기는 빼고 <b>무늬</b>(주변 약 1mm 평균과의 차이)로 비교합니다. 색 기준은 3배로 넓히고 옅은 얼룩 비교는 하지 않습니다 — 은박·유광처럼 각도에 따라 밝기가 넓게 바뀌는 곳에 씀. 박 위의 점·긁힘처럼 작고 또렷한 불량은 계속 잡지만, 넓고 옅은 얼룩은 못 잡고, 박이 종이만큼 밝게 보이는 조명에서는 박 누락도 못 잡을 수 있습니다 (편광 조명으로 해결). <b>제외</b>: 아예 비교하지 않음 — 홀로그램 등. 제외한 곳은 사람이 눈으로 따로 확인해야 합니다. 영역은 품목 기준과 함께 저장되고, 같은 품목명으로 골든 샘플을 다시 등록해도 유지됩니다. 느슨하게·제외 영역은 조명 보정 계산, 위치 맞춤, 자동 판정 시작 판단에서도 빠집니다 (학습한 양품끼리 많이 다른 곳도 자동 판정 시작 판단에서 덜 봄).</dd>
     <dt>기준 정하는 방식 <span>기본 자동</span></dt>
     <dd><b>자동</b>: 카톤 크기와 촬영 해상도로 두 값을 정합니다. ① <b>보정 해상도</b> = 촬영 해상도로 가능한 값과 '처리 시간 한도(보정 이미지 약 230만 픽셀)' 중 작은 값, 최대 8px/mm (예: 180×120mm → 8, A4 → 6). ② <b>최소 불량 크기</b> = 입력한 값과 '그 해상도에서 믿을 수 있는 최소 크기(약 2픽셀: 8px/mm면 0.25mm, 6px/mm면 0.35mm)' 중 큰 값. 입력값보다 커지면 경고가 나옵니다 — 그때는 카메라를 가깝게 하거나 4K를 쓰세요. <b>수동</b>: 입력한 최소 불량 크기와 아래 '보정 해상도' 선택을 그대로 씁니다. 밝기·색·옅은 얼룩 기준, 인쇄 밀림 허용은 어느 쪽이든 입력값 그대로입니다.</dd>
     <dt>조명·그림자 보정 <span>기본 그림자까지</span></dt>
@@ -207,11 +217,12 @@ function setSig(cls, big, txt) { sig.className = cls; sigBig.textContent = big; 
 function log(t) { $('#log').textContent = t; }
 function S() {
   const n = id => parseFloat($(id).value);
-  return { widthMm: n('#wmm'), heightMm: n('#hmm') || 0, crit: $('#critMode').value, light: $('#lightSel').value, ppmSel: n('#ppm'), thrL: n('#thrL'), thrAB: n('#thrAB'), thrBl: n('#thrBl'), kStd: 3, tolPx: 2,
+  return { widthMm: n('#wmm'), heightMm: n('#hmm') || 0, crit: $('#critMode').value, light: $('#lightSel').value, learnN: n('#learnN') || 5, ppmSel: n('#ppm'), thrL: n('#thrL'), thrAB: n('#thrAB'), thrBl: n('#thrBl'), kStd: 3, tolPx: 2,
     minMm: n('#minMm'), shiftTol: n('#shiftTol'), simThr: n('#simThr') || 0.92, border: 1.5, bg: $('#bgSel').value,
     useL: $('#useL').checked, useAB: $('#useAB').checked, useBl: $('#useBl').checked };
 }
 const now = () => performance.now();
+const LOOSE = 3; // '느슨하게' 영역의 기준 배수
 const PMAX = 2.3e6; // 보정 이미지 최대 픽셀 수 (폰 처리 시간·메모리 한도)
 function pickPpm(srcPpm, areaMm2, st) { // 보정 해상도: 자동 = 촬영 해상도·처리 한도 중 작은 값 (최대 8)
   if (st.crit === 'manual' && st.ppmSel) return st.ppmSel;
@@ -222,7 +233,7 @@ const techMin = ppm => Math.ceil(2.0 / ppm * 20) / 20; // 이 해상도에서 �
 const effMin = (st, ppm) => st.crit === 'manual' ? st.minMm : Math.max(st.minMm, techMin(ppm));
 const tick = () => new Promise(r => setTimeout(r, 0));
 // 입력값 기억 (이 브라우저에만)
-const KEEP = ['#pname', '#wmm', '#hmm', '#critMode', '#lightSel', '#thrL', '#thrAB', '#thrBl', '#useL', '#useAB', '#useBl', '#minMm', '#shiftTol', '#simThr', '#ppm', '#bgSel', '#snd', '#resSel'];
+const KEEP = ['#pname', '#wmm', '#hmm', '#critMode', '#lightSel', '#learnN', '#thrL', '#thrAB', '#thrBl', '#useL', '#useAB', '#useBl', '#minMm', '#shiftTol', '#simThr', '#ppm', '#bgSel', '#snd', '#resSel'];
 const isChk = k => $(k).type === 'checkbox';
 try { const sv = JSON.parse(localStorage.getItem('carton-live-settings') || '{}'); KEEP.forEach(k => { if (sv[k] != null) { if (isChk(k)) $(k).checked = !!sv[k]; else $(k).value = sv[k]; } }); } catch (e) { }
 KEEP.forEach(k => $(k).addEventListener('change', () => { try { const o = {}; KEEP.forEach(x => o[x] = isChk(x) ? $(x).checked : $(x).value); localStorage.setItem('carton-live-settings', JSON.stringify(o)); } catch (e) { } }));
@@ -279,15 +290,15 @@ function roiLow(src, vw, vh, ra) { // 사각형 안을 가로 64칸 흑백으로
   for (let k = 0; k < 2; k++) { const t = g.slice(); for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { let sm = 0, c = 0; for (let yy = Math.max(0, y - 1); yy <= Math.min(th - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(tw - 1, x + 1); xx++) { sm += t[yy * tw + xx]; c++; } g[y * tw + x] = sm / c; } }
   return { g, tw, th };
 }
-function simRaw(g, gold, tw, th) { // 카톤이 조금 어긋나 놓여도 되게 ±3칸(약 ±7mm) 옮겨 보며 가장 닮은 정도(정규화 상관)
+function simRaw(g, gold, tw, th, wt) { // 카톤이 조금 어긋나 놓여도 되게 ±3칸(약 ±7mm) 옮겨 보며 가장 닮은 정도(정규화 상관)
   const S = 3;
-  const sc = (dx, dy) => { let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; for (let y = S; y < th - S; y++) { const ro = y * tw, rt = (y + dy) * tw + dx; for (let x = S; x < tw - S; x++) { const a = gold[ro + x], b = g[rt + x]; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b; n++; } } const cov = sab - sa * sb / n, va = saa - sa * sa / n, vb = sbb - sb * sb / n; return cov / Math.sqrt(va * vb + 1e-9); };
+  const sc = (dx, dy) => { let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; for (let y = S; y < th - S; y++) { const ro = y * tw, rt = (y + dy) * tw + dx; for (let x = S; x < tw - S; x++) { const a = gold[ro + x], b = g[rt + x], w = wt ? wt[ro + x] : 1; sa += w * a; sb += w * b; saa += w * a * a; sbb += w * b * b; sab += w * a * b; n += w; } } const cov = sab - sa * sb / n, va = saa - sa * sa / n, vb = sbb - sb * sb / n; return cov / Math.sqrt(va * vb + 1e-9); };
   let best = -1, bx = 0, by = 0;
   for (let dy = -S; dy <= S; dy++) for (let dx = -S; dx <= S; dx++) { const v = sc(dx, dy); if (v > best) { best = v; bx = dx; by = dy; } }
   return { best, bx, by };
 }
 const GMIN = 0.55, GMAX = 1.6;
-function simFit(g, gold, tw, th, bx, by, S) { // 골든 × (부드럽게 변하는 밝기 배율 4×3칸) + 오프셋 으로 현재를 맞춰 본 일치도 — 조명·그림자에 강하고, 빈 배경에서 무늬를 만들어 내지 않음
+function simFit(g, gold, tw, th, bx, by, S, wt) { // 골든 × (부드럽게 변하는 밝기 배율 4×3칸) + 오프셋 으로 현재를 맞춰 본 일치도 — 조명·그림자에 강하고, 빈 배경에서 무늬를 만들어 내지 않음
   const w = tw - 2 * S, h = th - 2 * S, NX = 4, NY = 3, K = NX * NY + 1; let best = -1;
   for (let dy = by - 1; dy <= by + 1; dy++) for (let dx = bx - 1; dx <= bx + 1; dx++) {
     if (Math.abs(dx) > S || Math.abs(dy) > S) continue;
@@ -295,8 +306,8 @@ function simFit(g, gold, tw, th, bx, by, S) { // 골든 × (부드럽게 변하�
     const row = (x, y, a) => { const fx = x / (w - 1) * (NX - 1), fy = y / (h - 1) * (NY - 1), ix = Math.min(NX - 2, Math.floor(fx)), iy = Math.min(NY - 2, Math.floor(fy)), ux = fx - ix, uy = fy - iy;
       id[0] = iy * NX + ix; ph[0] = (1 - ux) * (1 - uy) * a; id[1] = iy * NX + ix + 1; ph[1] = ux * (1 - uy) * a; id[2] = (iy + 1) * NX + ix; ph[2] = (1 - ux) * uy * a; id[3] = (iy + 1) * NX + ix + 1; ph[3] = ux * uy * a; id[4] = K - 1; ph[4] = 1; };
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const a = gold[(y + S) * tw + x + S], b = g[(y + S + dy) * tw + x + S + dx]; row(x, y, a);
-      for (let p = 0; p < 5; p++) { v[id[p]] += ph[p] * b; for (let q = 0; q < 5; q++) M[id[p] * K + id[q]] += ph[p] * ph[q]; }
+      const gi = (y + S) * tw + x + S, a = gold[gi], b = g[(y + S + dy) * tw + x + S + dx], w = wt ? wt[gi] : 1; if (!w) continue; row(x, y, a);
+      for (let p = 0; p < 5; p++) { v[id[p]] += w * ph[p] * b; for (let q = 0; q < 5; q++) M[id[p] * K + id[q]] += w * ph[p] * ph[q]; }
     }
     let tr = 0; for (let k = 0; k < K - 1; k++) tr += M[k * K + k]; for (let k = 0; k < K - 1; k++) M[k * K + k] += 1e-4 * tr / (K - 1);
     for (let c = 0; c < K; c++) { let pv = c; for (let r = c + 1; r < K; r++) if (Math.abs(M[r * K + c]) > Math.abs(M[pv * K + c])) pv = r; // 가우스 소거
@@ -306,10 +317,21 @@ function simFit(g, gold, tw, th, bx, by, S) { // 골든 × (부드럽게 변하�
     const gs = Array.from(sol.slice(0, K - 1)).sort((p, q) => p - q), md = (gs[(K - 1) >> 1] + gs[K >> 1]) / 2; if (!(md > 0)) continue;
     for (let k = 0; k < K - 1; k++) sol[k] = Math.min(GMAX * md, Math.max(GMIN * md, sol[k])); // 그림자 정도(밝기 배율 약 0.55~1.6배)만 허용 — 손·빈 곳을 '아주 어두운 조명'으로 설명하지 못하게
     let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = gold[(y + S) * tw + x + S], b = g[(y + S + dy) * tw + x + S + dx]; row(x, y, a); let f = 0; for (let p = 0; p < 5; p++) f += ph[p] * sol[id[p]]; sa += f; sb += b; saa += f * f; sbb += b * b; sab += f * b; n++; }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const gi = (y + S) * tw + x + S, a = gold[gi], b = g[(y + S + dy) * tw + x + S + dx], q = wt ? wt[gi] : 1; if (!q) continue; row(x, y, a); let f = 0; for (let p = 0; p < 5; p++) f += ph[p] * sol[id[p]]; sa += q * f; sb += q * b; saa += q * f * f; sbb += q * b * b; sab += q * f * b; n += q; }
     const cov = sab - sa * sb / n, va = saa - sa * sa / n, vb = sbb - sb * sb / n, val = cov / Math.sqrt(va * vb + 1e-9); if (val > best) best = val;
   }
   return best;
+}
+function lowWeights(tw, th) { // 자동 판정 시작용: 영역(느슨하게·제외)과 학습한 양품끼리 많이 다른 곳은 덜 봄
+  const env = master.env, { W, H } = master.geo, P = W * H, wt = new Float32Array(tw * th).fill(1); if (!env) return null;
+  let any = false;
+  if (env.Z || master.mn) {
+    const m = new cv.Mat(H, W, cv.CV_32F), sm = new cv.Mat();
+    { const v = m.data32F, Z = env.Z, mn = master.mn, mx = master.mx; for (let i = 0; i < P; i++) { const z = Z && Z[i] ? 1 : 0, r = mn ? (mx[i * 3] - mn[i * 3]) / 25 : 0; v[i] = z ? 1e3 : r * r; } }
+    cv.resize(m, sm, new cv.Size(tw, th), 0, 0, cv.INTER_AREA); const a = sm.data32F; for (let i = 0; i < tw * th; i++) { wt[i] = 1 / (1 + a[i]); if (wt[i] < 0.98) any = true; }
+    m.delete(); sm.delete();
+  }
+  return any ? wt : null;
 }
 function trigUpdate(src, vw, vh) {
   const { g, tw, th } = roiLow(src, vw, vh, roiActive()), n = g.length;
@@ -319,9 +341,10 @@ function trigUpdate(src, vw, vh) {
   if (!master) { trig.why = '사각형을 카톤에 맞추고 양품을 놓은 뒤 「골든 샘플 등록」'; return null; }
   if (master.mode !== 'roi') { trig.why = '사진으로 등록한 기준 — 실시간은 사각형으로 골든 샘플을 다시 등록하세요 (「지금 판정」은 사용 가능)'; return null; }
   if (!master.low || master.low.length !== n) { trig.why = '카메라 해상도가 등록 때와 다름 — 골든 샘플을 다시 등록하세요'; return null; }
-  const thr = S().simThr, r1 = simRaw(g, master.low, tw, th), r2 = simRaw(g, master.lowF, tw, th), rb = r1.best >= r2.best ? r1 : r2, raw = rb.best;
+  if (master.lowWtN !== n) { master.lowWt = lowWeights(tw, th); master.lowWtF = master.lowWt && master.lowWt.slice().reverse(); master.lowWtN = n; }
+  const wa = master.lowWt, wb = master.lowWtF, thr = S().simThr, r1 = simRaw(g, master.low, tw, th, wa), r2 = simRaw(g, master.lowF, tw, th, wb), rb = r1.best >= r2.best ? r1 : r2, raw = rb.best;
   const guard = raw >= thr - 0.12; // 그대로 비교한 일치도도 어느 정도는 돼야 함 (손·장애물을 그림자로 착각하지 않게)
-  const sim = guard ? Math.max(raw, simFit(g, r1.best >= r2.best ? master.low : master.lowF, tw, th, rb.bx, rb.by, 3)) : raw; // 조명·그림자를 감안한 일치도
+  const sim = guard ? Math.max(raw, simFit(g, r1.best >= r2.best ? master.low : master.lowF, tw, th, rb.bx, rb.by, 3, r1.best >= r2.best ? wa : wb)) : raw; // 조명·그림자를 감안한 일치도
   trig.sim = sim; trig.raw = raw;
   const present = guard && sim >= thr, mad = f => { let t = 0; for (let i = 0; i < n; i++) t += Math.abs(g[i] - f[i]); return t / n; };
   trig.why = `일치도 ${sim.toFixed(2)} · ` + (present ? (still ? '판정 준비' : '움직임 감지 — 멈추면 판정') : '골든과 다름 — 카톤을 사각형에 맞추고 손을 사각형 밖으로');
@@ -417,7 +440,7 @@ let lastLight = null;
 function buildLight() { // 조명 보정용: 골든 샘플을 약 1mm 칸으로 줄인 색(RGB)과 비교할 칸 표시
   const { W, H, ppm } = master.geo, cm = master.env.cm, cell = Math.max(2, Math.round(ppm)), gw = Math.max(4, Math.round(W / cell)), gh = Math.max(4, Math.round(H / cell));
   const lab = new cv.Mat(H, W, cv.CV_8UC3), rgb = new cv.Mat(), f = new cv.Mat(), sm = new cv.Mat(), mk = new cv.Mat(H, W, cv.CV_32F), ms = new cv.Mat();
-  lab.data.set(master.med); { const v = mk.data32F; for (let i = 0; i < W * H; i++) v[i] = cm[i] ? 1 : 0; }
+  lab.data.set(master.med); { const v = mk.data32F, Z = master.env.Z; for (let i = 0; i < W * H; i++) v[i] = cm[i] && !(Z && Z[i]) ? 1 : 0; }
   cv.cvtColor(lab, rgb, cv.COLOR_Lab2RGB); rgb.convertTo(f, cv.CV_32F);
   cv.resize(f, sm, new cv.Size(gw, gh), 0, 0, cv.INTER_AREA); cv.resize(mk, ms, new cv.Size(gw, gh), 0, 0, cv.INTER_AREA);
   const gl = Float32Array.from(sm.data32F), wl = Float32Array.from(ms.data32F, x => x > 0.9 ? 1 : 0); // 칸 전체가 비교 영역인 곳만
@@ -545,41 +568,89 @@ function makeRef(labMat, geo) {
 }
 function freeRef(r) { if (r) ['LH', 'LQ', 'tQ', 'mH', 'mQ'].forEach(k => r[k] && r[k].delete()); }
 function computeMaster() { // stack[0] = 골든, 이후 = 추가한 양품. noise = 골든 촬영 잡음
-  const { W, H } = master.geo, N = W * H * 3, n = master.stack.length, med = new Uint8Array(N), sd = new Uint8Array(N), v = new Uint8Array(n), half = n >> 1, nz = master.noise;
+  const { W, H } = master.geo, N = W * H * 3, n = master.stack.length, med = new Uint8Array(N), sd = new Uint8Array(N), v = new Uint8Array(n), half = n >> 1, nz = master.noise, mn = n > 1 ? new Uint8Array(N) : null, mx = n > 1 ? new Uint8Array(N) : null;
+  if (!master.zones) master.zones = [];
   for (let i = 0; i < N; i++) {
     let s = 0, s2 = 0;
     for (let k = 0; k < n; k++) { const x = master.stack[k][i]; let j = k - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; s += x; s2 += x * x; }
-    med[i] = n < 3 ? Math.round(s / n) : (n & 1 ? v[half] : (v[half - 1] + v[half] + 1) >> 1);
+    med[i] = n < 3 ? Math.round(s / n) : (n & 1 ? v[half] : (v[half - 1] + v[half] + 1) >> 1); if (mn) { mn[i] = v[0]; mx[i] = v[n - 1]; }
     const varS = n > 1 ? Math.max(0, s2 / n - (s / n) ** 2) : 0, e = nz ? nz[i] : 0;
     sd[i] = Math.min(255, Math.round(Math.sqrt(varS + e * e)));
   }
-  master.med = med; master.sd = sd; master.preview = null;
+  master.med = med; master.sd = sd; master.mn = mn; master.mx = mx; master.preview = null;
   const medMat = new cv.Mat(H, W, cv.CV_8UC3); medMat.data.set(med);
   freeRef(master.ref); master.ref = makeRef(medMat, master.geo);
   buildEnvelope();
-  const rgb = new cv.Mat(), rgba = new cv.Mat(); cv.cvtColor(medMat, rgb, cv.COLOR_Lab2RGB); cv.cvtColor(rgb, rgba, cv.COLOR_RGB2RGBA);
-  const px = new Uint8ClampedArray(rgba.data), cmv = master.env && master.env.cm;
-  if (cmv) for (let i = 0, j = 0; i < W * H; i++, j += 4) if (!cmv[i]) { px[j] = px[j] * 0.35 + 60; px[j + 1] *= 0.35; px[j + 2] = px[j + 2] * 0.35 + 60; } // 비교 안 하는 곳 = 보랏빛으로 어둡게
-  const pc = document.createElement('canvas'); pc.width = W; pc.height = H; pc.getContext('2d').putImageData(new ImageData(px, W, H), 0, 0);
-  master.preview = pc; $('#gold').innerHTML = ''; const im = new Image(); im.alt = '골든 샘플 기준 이미지'; im.src = pc.toDataURL('image/jpeg', 0.85); $('#gold').append(im);
-  medMat.delete(); rgb.delete(); rgba.delete();
-  $('#mGold').textContent = `${master.name} (${n}장)`;
+  medMat.delete(); buildPreview();
+  $('#mGold').textContent = `${master.name} (${n}장)`; $('#learnBtn').disabled = false;
+}
+function buildPreview() { // 골든 샘플 그림: 비교 안 함(보랏빛), 학습한 양품끼리 차이 큰 곳(주황 점), 그 위에 영역 표시
+  const { W, H } = master.geo, P = W * H, medMat = new cv.Mat(H, W, cv.CV_8UC3), rgb = new cv.Mat(), rgba = new cv.Mat(); medMat.data.set(master.med);
+  cv.cvtColor(medMat, rgb, cv.COLOR_Lab2RGB); cv.cvtColor(rgb, rgba, cv.COLOR_RGB2RGBA);
+  const px = new Uint8ClampedArray(rgba.data), env = master.env || {}, cmv = env.cm, mn = master.mn, mx = master.mx, st = S();
+  for (let i = 0, j = 0; i < P; i++, j += 4) {
+    if (cmv && !cmv[i]) { px[j] = px[j] * 0.35 + 60; px[j + 1] *= 0.35; px[j + 2] = px[j + 2] * 0.35 + 60; continue; } // 비교 안 하는 곳 = 보랏빛으로 어둡게
+    const y = (i / W) | 0, x = i - y * W;
+    if (mn && ((x >> 1) + (y >> 1)) % 3 === 0 && (mx[i * 3] - mn[i * 3] > 2 * st.thrL || mx[i * 3 + 1] - mn[i * 3 + 1] > 2 * st.thrAB || mx[i * 3 + 2] - mn[i * 3 + 2] > 2 * st.thrAB || (env.bHi && env.bHi[i] - env.bLo[i] > 2 * st.thrBl))) { px[j] = 255; px[j + 1] = 120; px[j + 2] = 0; } // 주황 점
+  }
+  const base = document.createElement('canvas'); base.width = W; base.height = H; base.getContext('2d').putImageData(new ImageData(px, W, H), 0, 0);
+  [medMat, rgb, rgba].forEach(m => m.delete());
+  master.previewBase = base;
+  const pc = document.createElement('canvas'); pc.width = W; pc.height = H; pc.style.cssText = 'width:100%;border-radius:8px;display:block'; pc.setAttribute('aria-label', '골든 샘플 기준 이미지'); master.preview = pc;
+  zoneEvents(pc); drawPreview(); $('#gold').innerHTML = ''; $('#gold').append(pc);
+}
+function drawPreview(tmp) {
+  if (!master || !master.preview || !master.previewBase) return;
+  const pc = master.preview, x = pc.getContext('2d'), W = pc.width, H = pc.height, fs = Math.max(14, Math.round(H / 24));
+  x.drawImage(master.previewBase, 0, 0); x.font = `bold ${fs}px sans-serif`;
+  for (const z of master.zones || []) {
+    const sk = z.t === 'skip'; x.fillStyle = sk ? 'rgba(70,70,70,.6)' : 'rgba(255,205,0,.33)'; x.fillRect(z.x * W, z.y * H, z.w * W, z.h * H);
+    x.lineWidth = Math.max(3, W / 300); x.strokeStyle = sk ? '#222' : '#c89600'; x.strokeRect(z.x * W, z.y * H, z.w * W, z.h * H);
+    x.fillStyle = sk ? '#fff' : '#000'; x.fillText(sk ? '제외' : '느슨하게', z.x * W + 6, z.y * H + fs + 4);
+  }
+  if (tmp) { x.setLineDash([14, 8]); x.lineWidth = Math.max(3, W / 300); x.strokeStyle = zMode === 'skip' ? '#222' : '#c89600'; x.strokeRect(tmp.x * W, tmp.y * H, tmp.w * W, tmp.h * H); x.setLineDash([]); }
+}
+let zMode = null, zDrag = null;
+function zoneEvents(pc) {
+  const nrm = e => { const rc = pc.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width)), Math.min(1, Math.max(0, (e.clientY - rc.top) / rc.height))]; };
+  const box = d => ({ x: Math.min(d.u0, d.u), y: Math.min(d.v0, d.v), w: Math.abs(d.u - d.u0), h: Math.abs(d.v - d.v0) });
+  pc.style.touchAction = zMode ? 'none' : 'auto';
+  pc.addEventListener('pointerdown', e => { if (!zMode) return; const [u, v] = nrm(e); zDrag = { u0: u, v0: v, u, v }; pc.setPointerCapture(e.pointerId); e.preventDefault(); });
+  pc.addEventListener('pointermove', e => { if (!zDrag) return; [zDrag.u, zDrag.v] = nrm(e); drawPreview(box(zDrag)); e.preventDefault(); });
+  const end = () => { if (!zDrag) return; const b = box(zDrag); zDrag = null; if (b.w > 0.01 && b.h > 0.01) { master.zones.push({ ...b, t: zMode }); applyZones(); } else drawPreview(); };
+  pc.addEventListener('pointerup', end); pc.addEventListener('pointercancel', end);
+}
+function setZMode(m) {
+  zMode = zMode === m ? null : m; $('#zLoose').classList.toggle('on', zMode === 'loose'); $('#zSkip').classList.toggle('on', zMode === 'skip');
+  if (master && master.preview) master.preview.style.touchAction = zMode ? 'none' : 'auto';
+  if (zMode) { $('#goldBox').open = true; log(`골든 샘플 그림 위를 손가락으로 끌어 ${zMode === 'skip' ? '제외' : '느슨하게'} 영역을 그리세요. 다 그렸으면 버튼을 한 번 더 눌러 끝냅니다.`); }
+}
+function applyZones() { if (!master) return; buildEnvelope(); buildPreview(); saveMaster(); const z = master.zones || []; log(`검사 영역: 느슨하게 ${z.filter(q => q.t === 'loose').length}곳, 제외 ${z.filter(q => q.t === 'skip').length}곳 (저장됨)`); }
+function zoneMap(W, H) { // 0 = 보통, 1 = 느슨하게, 2 = 제외
+  const zs = master.zones; if (!zs || !zs.length) return null; const Z = new Uint8Array(W * H);
+  for (const z of zs) { const v = z.t === 'skip' ? 2 : 1, x0 = Math.max(0, Math.round(z.x * W)), y0 = Math.max(0, Math.round(z.y * H)), x1 = Math.min(W, Math.round((z.x + z.w) * W)), y1 = Math.min(H, Math.round((z.y + z.h) * H));
+    for (let y = y0; y < y1; y++) for (let x = x0, i = y * W + x0; x < x1; x++, i++) if (v > Z[i]) Z[i] = v; }
+  return Z;
 }
 function buildEnvelope() {
   if (!master || !master.med) return;
   const st = S(), { W, H, b } = master.geo, P = W * H, k = 2 * st.tolPx + 1;
   if (master.geo.mode === 'roi') { if (!master.geo.ppm0) master.geo.ppm0 = master.geo.ppm; master.geo.ppm = master.geo.ppm0; master.geo.k = 1; } // 축척은 아래에서 카톤 크기로 다시 보정
   let ppm = master.geo.ppm;
-  const ker = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(k, k)), env = { lo: [], hi: [] };
+  const ker = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(k, k)), env = { lo: [], hi: [] }, Z = zoneMap(W, H); env.Z = Z;
   for (let c = 0; c < 3; c++) {
+    let emn = null, dmx = null; // 학습한 양품들이 보여 준 최소·최대 (위치 허용만큼 넓힘)
+    if (master.mn) { const a = new cv.Mat(H, W, cv.CV_8U), b2 = new cv.Mat(H, W, cv.CV_8U), ea = new cv.Mat(), db2 = new cv.Mat();
+      { const av = a.data, bv = b2.data, mn = master.mn, mx = master.mx; for (let i = 0, j = c; i < P; i++, j += 3) { av[i] = mn[j]; bv[i] = mx[j]; } }
+      cv.erode(a, ea, ker); cv.dilate(b2, db2, ker); emn = Uint8Array.from(ea.data); dmx = Uint8Array.from(db2.data); [a, b2, ea, db2].forEach(x => x.delete()); }
     const m = new cv.Mat(H, W, cv.CV_8U), s = new cv.Mat(H, W, cv.CV_8U), dl = new cv.Mat(), er = new cv.Mat(), sdl = new cv.Mat();
     { const mv = m.data, sv = s.data, md = master.med, sdv = master.sd; for (let i = 0, j = c; i < P; i++, j += 3) { mv[i] = md[j]; sv[i] = sdv[j]; } }
     cv.dilate(m, dl, ker); cv.erode(m, er, ker); cv.dilate(s, sdl, ker);
     const thr = c === 0 ? st.thrL : st.thrAB, lo = new Int16Array(P), hi = new Int16Array(P), dv = dl.data, ev = er.data, sv2 = sdl.data;
-    for (let i = 0; i < P; i++) { const a = thr + st.kStd * sv2[i] + 0.2 * (dv[i] - ev[i]); lo[i] = ev[i] - a; hi[i] = dv[i] + a; } // 가는 무늬(바코드·작은 글자)는 화소 위치에 따라 밝기가 흔들려 그만큼 허용
+    for (let i = 0; i < P; i++) { const t = Z && Z[i] === 1 ? thr * LOOSE : thr, a = t + st.kStd * sv2[i] + 0.2 * (dv[i] - ev[i]); let l = ev[i] - a, h = dv[i] + a; if (emn) { l = Math.min(l, emn[i] - t); h = Math.max(h, dmx[i] + t); } lo[i] = l; hi[i] = h; } // 가는 무늬(바코드·작은 글자)는 화소 위치에 따라 밝기가 흔들려 그만큼 허용
     env.lo.push(lo); env.hi.push(hi); [m, s, dl, er, sdl].forEach(x => x.delete());
   }
-  ker.delete();
+  // ker는 아래 '느슨하게' 영역 계산에서도 씀
   // 비교할 곳(cm): 사각형 가장자리 b는 빼고, 사각형 모드에서 배경이 보이면 배경과 카톤 테두리 ±0.6mm도 뺌 (칼선 위치 편차는 불량이 아님)
   const cm = new Uint8Array(P); master.bgNote = ''; master.edge = null;
   for (let y = b; y < H - b; y++) cm.fill(1, y * W + b, y * W + W - b);
@@ -616,9 +687,10 @@ function buildEnvelope() {
       [bg, kb, bgd].forEach(x => x.delete());
     }
   }
+  if (Z) for (let i = 0; i < P; i++) if (Z[i] === 2) cm[i] = 0; // '제외' 영역
   const cmB = cm.slice(); { const e = Math.round(1.0 * ppm); const m = new cv.Mat(H, W, cv.CV_8U), er = new cv.Mat(), k = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(2 * e + 1, 2 * e + 1)); m.data.set(cm); cv.erode(m, er, k); cmB.set(er.data); [m, er, k].forEach(x => x.delete()); } // 흐린 비교는 1mm 더 안쪽만
   env.cm = cm; env.cmB = cmB; master.env = env; buildLight();
-  if (master.mode === 'roi' && master.ref) { const m = new cv.Mat(H, W, cv.CV_8U); { const v = m.data; for (let i = 0; i < P; i++) v[i] = cm[i] ? 255 : 0; } const h2 = new cv.Mat(); cv.resize(m, h2, new cv.Size(master.ref.LH.cols, master.ref.LH.rows), 0, 0, cv.INTER_NEAREST); master.ref.mH.delete(); master.ref.mH = h2; m.delete(); } // 정렬은 배경·테두리 빼고 인쇄만 보고 맞춤
+  if (master.mode === 'roi' && master.ref) { const m = new cv.Mat(H, W, cv.CV_8U); { const v = m.data; for (let i = 0; i < P; i++) v[i] = cm[i] && !(Z && Z[i]) ? 255 : 0; } const h2 = new cv.Mat(); cv.resize(m, h2, new cv.Size(master.ref.LH.cols, master.ref.LH.rows), 0, 0, cv.INTER_NEAREST); master.ref.mH.delete(); master.ref.mH = h2; m.delete(); } // 정렬은 배경·테두리 빼고 인쇄만 보고 맞춤
   const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { const i = y * W + x; if (!cm[i]) continue; const j = i * 3; hist[0][master.med[j]]++; hist[1][master.med[j + 1]]++; hist[2][master.med[j + 2]]++; }
   env.stat = hist.map(h => pct(h, [0.05, 0.5, 0.95]));
@@ -628,7 +700,37 @@ function buildEnvelope() {
   const gm = new Float32Array(P), xv = gx.data32F, yv = gy.data32F; for (let i = 0; i < P; i++) gm[i] = Math.hypot(xv[i], yv[i]) / 8;
   env.mb = Float32Array.from(mb.data32F); env.gm = gm; env.sb = sb;
   [Lm, mb, gx, gy].forEach(x => x.delete());
-  master.env = env;
+  env.bLo = env.bHi = null; // 옅은 얼룩·누락 비교에도 학습한 양품들의 차이 범위를 반영
+  if (master.stack.length > 1) {
+    const bLo = new Float32Array(P), bHi = new Float32Array(P), mbv = env.mb, sz = new cv.Size(Math.max(1, W >> 3), Math.max(1, H >> 3)), sg = 0.5 * ppm;
+    const Lk = new cv.Mat(H, W, cv.CV_32F), Bk = new cv.Mat(), Dk = new cv.Mat(H, W, cv.CV_32F), Wk = new cv.Mat(H, W, cv.CV_32F), sm = new cv.Mat(), sw = new cv.Mat(), big = new cv.Mat();
+    { const wv = Wk.data32F; for (let i = 0; i < P; i++) wv[i] = cmB[i] ? 1 : 0; }
+    cv.resize(Wk, sw, sz, 0, 0, cv.INTER_AREA); cv.GaussianBlur(sw, sw, new cv.Size(0, 0), sg, sg);
+    for (const smp of master.stack) {
+      { const v = Lk.data32F; for (let i = 0; i < P; i++) v[i] = smp[i * 3]; }
+      cv.GaussianBlur(Lk, Bk, new cv.Size(0, 0), sb, sb);
+      { const bv = Bk.data32F, dv = Dk.data32F; for (let i = 0; i < P; i++) dv[i] = cmB[i] ? bv[i] - mbv[i] : 0; }
+      cv.resize(Dk, sm, sz, 0, 0, cv.INTER_AREA); cv.GaussianBlur(sm, sm, new cv.Size(0, 0), sg, sg);
+      { const a1 = sm.data32F, a2 = sw.data32F; for (let i = 0; i < a1.length; i++) a1[i] = a2[i] > 1e-3 ? a1[i] / a2[i] : 0; }
+      cv.resize(sm, big, new cv.Size(W, H), 0, 0, cv.INTER_LINEAR);
+      { const dv = Dk.data32F, gv = big.data32F; for (let i = 0; i < P; i++) { const r = dv[i] - gv[i]; if (r < bLo[i]) bLo[i] = r; if (r > bHi[i]) bHi[i] = r; } }
+    }
+    [Lk, Bk, Dk, Wk, sm, sw, big].forEach(x => x.delete()); env.bLo = bLo; env.bHi = bHi;
+  }
+  env.hpLo = env.hpHi = null; env.hs = ppm; // '느슨하게' 영역: 반사로 출렁이는 전체 밝기는 빼고, 무늬(점·긁힘·박 테두리)만 비교
+  if (Z && Z.some(v => v === 1)) {
+    const hs = ppm, Lk = new cv.Mat(H, W, cv.CV_32F), Gk = new cv.Mat(), mnM = new cv.Mat(H, W, cv.CV_32F), mxM = new cv.Mat(H, W, cv.CV_32F), e1 = new cv.Mat(), d1 = new cv.Mat();
+    mnM.data32F.fill(1e9); mxM.data32F.fill(-1e9);
+    for (const smp of [master.med, ...(master.stack.length > 1 ? master.stack : [])]) {
+      { const v = Lk.data32F; for (let i = 0; i < P; i++) v[i] = smp[i * 3]; }
+      cv.GaussianBlur(Lk, Gk, new cv.Size(0, 0), hs, hs);
+      { const v = Lk.data32F, gv = Gk.data32F, a = mnM.data32F, b2 = mxM.data32F; for (let i = 0; i < P; i++) { const h = v[i] - gv[i]; if (h < a[i]) a[i] = h; if (h > b2[i]) b2[i] = h; } }
+    }
+    cv.erode(mnM, e1, ker); cv.dilate(mxM, d1, ker); // 위치 허용
+    const hpLo = new Float32Array(P), hpHi = new Float32Array(P); { const a = e1.data32F, b2 = d1.data32F, t = 2 * st.thrL; for (let i = 0; i < P; i++) { hpLo[i] = a[i] - t; hpHi[i] = b2[i] + t; } }
+    [Lk, Gk, mnM, mxM, e1, d1].forEach(x => x.delete()); env.hpLo = hpLo; env.hpHi = hpHi;
+  }
+  ker.delete(); master.env = env; master.lowWtN = 0; // 자동 판정 시작용 가중치 다시 계산
 }
 function pct(h, qs) { let tot = 0; for (const v of h) tot += v; return qs.map(q => { let acc = 0; for (let v = 0; v < 256; v++) { acc += h[v]; if (acc >= q * tot) return v; } return 255; }); }
 
@@ -641,7 +743,8 @@ async function registerGold(frames, vw, vh, name, ra) { // frames: 같은 양품
   const N = labs[0].length, n = labs.length, mean = new Uint8Array(N), noise = n > 1 ? new Uint8Array(N) : null;
   for (let i = 0; i < N; i++) { let s = 0, s2 = 0; for (let k = 0; k < n; k++) { const x = labs[k][i]; s += x; s2 += x * x; } const m = s / n; mean[i] = Math.round(m); if (noise) noise[i] = Math.min(255, Math.round(Math.sqrt(Math.max(0, s2 / n - m * m)))); }
   if (master) freeRef(master.ref);
-  master = { name, mode: ra ? 'roi' : 'outline', geo: p0.geo, stack: [mean], noise, size: { L: st.widthMm, S: st.heightMm } };
+  const keepZ = master && master.name === name && master.mode === (ra ? 'roi' : 'outline') && master.zones ? master.zones : []; // 같은 품목 다시 등록 = 영역 유지
+  master = { name, mode: ra ? 'roi' : 'outline', geo: p0.geo, stack: [mean], noise, size: { L: st.widthMm, S: st.heightMm }, zones: keepZ };
   if (ra) { master.roi = { ...ra }; const lw = roiLow(frames[0], vw, vh, ra); master.low = lw.g; master.lowF = lw.g.slice().reverse(); }
   computeMaster(); saveMaster();
   lastInsp = null; $('#addBtn').disabled = true;
@@ -675,7 +778,7 @@ async function refreshSaved() {
   catch (e) { $('#saved').innerHTML = '<option value="">(이 화면에서는 저장 불가)</option>'; }
 }
 async function saveMaster() {
-  try { await idb('readwrite', s => s.put({ name: master.name, mode: master.mode, geo: master.geo, size: master.size, stack: master.stack, noise: master.noise, roi: master.roi, low: master.low, lowF: master.lowF, saved: Date.now() })); await refreshSaved(); $('#saved').value = master.name; }
+  try { await idb('readwrite', s => s.put({ name: master.name, mode: master.mode, geo: master.geo, size: master.size, zones: master.zones || [], stack: master.stack, noise: master.noise, roi: master.roi, low: master.low, lowF: master.lowF, saved: Date.now() })); await refreshSaved(); $('#saved').value = master.name; }
   catch (e) { log('기준을 이 브라우저에 저장하지 못했습니다 (새로고침하면 다시 등록해야 함).'); }
 }
 $('#loadBtn').addEventListener('click', async () => {
@@ -683,7 +786,7 @@ $('#loadBtn').addEventListener('click', async () => {
   try {
     const it = await idb('readonly', s => s.get(name)); if (!it) return;
     if (master) freeRef(master.ref);
-    master = { name: it.name, mode: it.mode || 'outline', geo: it.geo, size: it.size, stack: it.stack, noise: it.noise, roi: it.roi, low: it.low, lowF: it.lowF }; computeMaster();
+    master = { name: it.name, mode: it.mode || 'outline', geo: it.geo, size: it.size, zones: it.zones || [], stack: it.stack, noise: it.noise, roi: it.roi, low: it.low, lowF: it.lowF }; computeMaster();
     if (master.mode === 'roi') { roi = { ...master.roi }; saveRoi(); } trigReset(); drawOverlay(null);
     $('#pname').value = it.name; $('#wmm').value = it.size ? it.size.L : it.geo.widthMm; if (it.size && it.size.S) $('#hmm').value = it.size.S; updAuto(); $('#pTestBtn').classList.remove('off');
     setSig('', '대기', `'${it.name}' 기준을 불러왔습니다 — 카톤을 놓으면 자동 판정`);
@@ -704,14 +807,19 @@ function inspect(snap, vw, vh) {
   const g = ts[0][2] - ts[0][0] > 5 ? (rs[0][2] - rs[0][0]) / (ts[0][2] - ts[0][0]) : 1, l0 = ts[0][0], r0 = rs[0][0];
   const da = rs[1][1] - ts[1][1], db = rs[2][1] - ts[2][1];
   const flags = new Uint8Array(P), [loL, loA, loB] = env.lo, [hiL, hiA, hiB] = env.hi, useL = st.useL, useAB = st.useAB; // '사용' 체크를 끈 비교는 건너뜀
+  let hpc = null; const Zl = env.Z;
+  if (env.hpLo) { const Lc = new cv.Mat(H, W, cv.CV_32F), Gc = new cv.Mat(); { const v = Lc.data32F; for (let i = 0; i < P; i++) v[i] = (lab[i * 3] - l0) * g + r0; } cv.GaussianBlur(Lc, Gc, new cv.Size(0, 0), env.hs, env.hs); hpc = new Float32Array(P); { const v = Lc.data32F, gv = Gc.data32F; for (let i = 0; i < P; i++) hpc[i] = v[i] - gv[i]; } Lc.delete(); Gc.delete(); }
   for (let i = 0; i < P; i++) {
     if (!cm[i]) continue;
     const j = i * 3, L = (lab[j] - l0) * g + r0, A = lab[j + 1] + da, B = lab[j + 2] + db; let f = 0;
-    if (useL) { if (L < loL[i]) f = 1; else if (L > hiL[i]) f = 2; }
+    if (useL) { if (L < loL[i]) f = 1; else if (L > hiL[i]) f = 2; if (hpc && Zl[i] === 1) { if (hpc[i] < env.hpLo[i]) f = 1; else if (hpc[i] > env.hpHi[i]) f = 2; } }
     if (useAB && (A < loA[i] || A > hiA[i] || B < loB[i] || B > hiB[i])) f |= 4;
     if (f) { flags[i] = f; md[i] = 255; }
   }
   const labCopy = new Uint8Array(p.lab.data);
+  let q = 1; { const md0 = master.med, Zq = env.Z; let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; // 맞춤 품질: 골든과 밝기 무늬가 얼마나 같은지 (학습할 때 확인)
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { const i = y * W + x; if (!cm[i] || (Zq && Zq[i])) continue; const a = md0[i * 3], b2 = labCopy[i * 3]; sa += a; sb += b2; saa += a * a; sbb += b2 * b2; sab += a * b2; n++; }
+    if (n > 100) { const cv_ = sab - sa * sb / n, va = saa - sa * sa / n, vb = sbb - sb * sb / n; q = cv_ / Math.sqrt(va * vb + 1e-9); } }
   let edgeShift = null; // 사각형 모드: 인쇄에 맞춘 뒤 카톤 테두리가 골든보다 얼마나 어긋났는지 (= 테두리 대비 인쇄 밀림)
   if (master.mode === 'roi' && master.edge) {
     const E = master.edge, lb = labCopy, isBg = i => Math.abs(lb[i * 3] - E.bL) < E.dL && Math.abs(lb[i * 3 + 1] - E.bA) < 10 && Math.abs(lb[i * 3 + 2] - E.bB) < 10, rr = Math.round(4 * ppm);
@@ -735,11 +843,12 @@ function inspect(snap, vw, vh) {
   cv.GaussianBlur(sm, sm, new cv.Size(0, 0), sg, sg); cv.GaussianBlur(sw, sw, new cv.Size(0, 0), sg, sg);
   { const a1 = sm.data32F, a2 = sw.data32F; for (let i = 0; i < a1.length; i++) a1[i] = a2[i] > 1e-3 ? a1[i] / a2[i] : 0; }
   cv.resize(sm, big, new cv.Size(W, H), 0, 0, cv.INTER_LINEAR);
-  if (st.useBl) { const dv = Dm.data32F, bv = big.data32F, gmv = env.gm, md2 = mk.data, tB = st.thrBl;
+  if (st.useBl) { const dv = Dm.data32F, bv = big.data32F, gmv = env.gm, md2 = mk.data, tB = st.thrBl, bLo = env.bLo, bHi = env.bHi, Z = env.Z;
     for (let i = 0; i < P; i++) {
       if (!cmB[i]) continue;
-      const d = dv[i] - bv[i], al = tB + 1.2 * gmv[i];
-      if (d < -al) { flags[i] |= 8; md2[i] = 255; } else if (d > al) { flags[i] |= 16; md2[i] = 255; }
+      if (Z && Z[i]) continue; // '느슨하게' 영역은 옅은 얼룩 비교 안 함 (반사로 넓게 출렁이는 곳)
+      const d = dv[i] - bv[i], al = tB + 1.2 * gmv[i], lo = bLo ? bLo[i] : 0, hi = bHi ? bHi[i] : 0;
+      if (d < lo - al) { flags[i] |= 8; md2[i] = 255; } else if (d > hi + al) { flags[i] |= 16; md2[i] = 255; }
     } }
   const rawD = Float32Array.from(Dm.data32F); // 흐린 비교의 원래 밝기 차이(+ 밝아짐, - 어두워짐)
   [Lt, tb, Dm, sm, big, Wm, sw].forEach(x => x.delete());
@@ -769,7 +878,7 @@ function inspect(snap, vw, vh) {
   if (shift != null && shift > st.shiftTol) reasons.push('밀림');
   if (defects.length) reasons.push('불량');
   if (p.srcPpm < ppm * 0.95) reasons.push('해상도 부족');
-  return { verdict: reasons.length ? 'NG' : 'OK', reasons, defects, shift, steps: [p.t[0] - t0, p.t[1] - p.t[0], p.t[2] - p.t[1], p.t[3] - p.t[2], tEnd - p.t[3]], total: tEnd - t0, full: p.full, F: p.F, srcPpm: p.srcPpm, lab: labCopy, light };
+  return { verdict: reasons.length ? 'NG' : 'OK', reasons, defects, shift, steps: [p.t[0] - t0, p.t[1] - p.t[0], p.t[2] - p.t[1], p.t[3] - p.t[2], tEnd - p.t[3]], total: tEnd - t0, full: p.full, F: p.F, srcPpm: p.srcPpm, lab: labCopy, light, q };
 }
 
 /* ---------- 결과 표시 ---------- */
@@ -822,6 +931,10 @@ ov.addEventListener('pointermove', e => {
   roi = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; if (r0.ar && d.mode !== 'new') roi.ar = r0.ar; drawOverlay(null); e.preventDefault();
 });
 const endDrag = () => { if (drag) { drag = null; saveRoi(); trigReset(); updAuto(); } };
+$('#zLoose').addEventListener('click', () => setZMode('loose'));
+$('#zSkip').addEventListener('click', () => setZMode('skip'));
+$('#zUndo').addEventListener('click', () => { if (master && master.zones && master.zones.length) { master.zones.pop(); applyZones(); } });
+$('#zClear').addEventListener('click', () => { if (master && master.zones && master.zones.length) { master.zones = []; applyZones(); } });
 $('#ratioBtn').addEventListener('click', () => { // 사각형 = 카톤보다 사방 약 3mm 큰 비율 (지금 사각형의 긴 변 길이·가운데 유지)
   if (!vid.videoWidth) { log('카메라를 켠 뒤 누르세요.'); return; }
   if (!roiEditable()) { log('사각형이 고정돼 있습니다 — 「사각형 수정」을 누른 뒤 다시 누르세요.'); return; }
@@ -863,8 +976,31 @@ async function onPlaced() {
   if (!master) { setSig('', '대기', '카톤 인식됨 — 양품이면 「골든 샘플 등록」을 누르세요 (누르는 순간 촬영)'); return; }
   await inspectNow();
 }
+let learn = null; // 양품 학습 중: { left, total, labs, diffs }
+const LEARN_Q = 0.95; // 학습에 넣을 최소 맞춤 품질 (이미 넣은 양품들보다 0.02 넘게 낮아도 뺌)
+function finishLearn() {
+  const L = learn; learn = null; $('#learnBtn').textContent = '양품 여러 장 학습'; if (!L || !L.labs.length || !master) { setSig('', '대기', '학습을 취소했습니다'); return; }
+  master.stack.push(...L.labs); while (master.stack.length > 10) master.stack.splice(1, 1); // 골든은 유지
+  computeMaster(); saveMaster(); trigMarkPlaced();
+  setSig('ok', '학습', `양품 ${L.labs.length}장 학습 완료 — 기준 ${master.stack.length}장. 이제 판정합니다 (골든 샘플 그림의 주황 점 = 허용 범위가 넓어진 곳)`); feedback(true);
+}
+$('#learnBtn').addEventListener('click', () => {
+  if (!master) return; if (learn) { finishLearn(); return; }
+  const n = Math.max(1, Math.min(9, Math.round(S().learnN) || 5)); learn = { left: n, total: n, labs: [], diffs: [] }; $('#learnBtn').textContent = '학습 끝내기';
+  setSig('', '학습', `눈으로 확인한 양품 ${n}장을 실제 작업처럼 한 장씩 사각형에 놓으세요 (0/${n}) — 이 동안은 판정하지 않고 기준에 넣습니다`);
+});
 async function inspectNow() {
   const vw = vid.videoWidth, vh = vid.videoHeight;
+  if (learn) { // 학습: 위치·조명을 골든에 맞춘 이미지를 기준에 넣음
+    setSig('busy', '학습', '맞추는 중…'); await tick(); const snap = await createImageBitmap(vid);
+    try { const r = inspect(snap, vw, vh); (window.__lq = window.__lq || []).push(+r.q.toFixed(4)); drawOverlay(null);
+      const qs = learn.qs || (learn.qs = []), qm = qs.length ? qs.slice().sort((p, c) => p - c)[qs.length >> 1] : 1;
+      if (r.q < LEARN_Q || r.q < qm - 0.02) { setSig('ng', '학습', `이 카톤은 골든 샘플과 무늬가 많이 달라(일치 ${r.q.toFixed(3)}) 학습에 넣지 않았습니다 — 움직이는 중이었거나, 위치·방향이 다르거나, 다른 품목·불량일 수 있습니다. 다시 놓으세요 (${learn.labs.length}/${learn.total})`); feedback(false); return; }
+      learn.labs.push(r.lab); learn.diffs.push(r.defects.length); qs.push(r.q); learn.left--;
+      if (learn.left <= 0) finishLearn(); else { setSig('', '학습', `${learn.labs.length}/${learn.total}장 학습 (이 카톤은 지금 기준과 ${r.defects.length}곳 달랐음) — 다음 양품을 놓으세요`); feedback(true); } }
+    catch (e) { setSig('ng', '확인', '학습하지 못했습니다: ' + errMsg(e)); }
+    finally { snap.close(); } return;
+  }
   setSig('busy', '검사', '판정 중…'); await tick();
   const t0 = now(), snap = await createImageBitmap(vid), snapMs = now() - t0;
   try { const r = inspect(snap, vw, vh); drawOverlay(r); showResult(r, snapMs); }
@@ -908,7 +1044,7 @@ function loop() {
   if (busy || !vid.videoWidth) return next();
   const ev = trigUpdate(vid, vid.videoWidth, vid.videoHeight);
   if (ev === 'trigger') { busy = true; onPlaced().finally(() => { busy = false; next(); }); return; }
-  if (ev === 'removed') { drawOverlay(null); if (master) { const r = results[results.length - 1]; setSig('', '대기', (r ? `직전 #${r.idx}: ${r.verdict} — ` : '') + '다음 카톤을 놓으세요'); } hint.textContent = '카톤을 놓으면 자동 판정'; }
+  if (ev === 'removed') { drawOverlay(null); if (learn) setSig('', '학습', `${learn.labs.length}/${learn.total}장 학습함 — 다음 양품을 놓으세요`); else if (master) { const r = results[results.length - 1]; setSig('', '대기', (r ? `직전 #${r.idx}: ${r.verdict} — ` : '') + '다음 카톤을 놓으세요'); } hint.textContent = '카톤을 놓으면 자동 판정'; }
   else if (trig.state !== 'placed') hint.textContent = trig.why + (master ? '' : ' · 골든 샘플 미등록');
   next();
 }
@@ -1002,6 +1138,8 @@ $('#copyBtn').addEventListener('click', async () => {
 window.__heap = () => (cv && cv.HEAPU8 ? cv.HEAPU8.length : -1);
 window.__setRoi = r => { roi = r; saveRoi(); trigReset(); drawOverlay(null); };
 updAuto();
+window.__setZones = z => { master.zones = z; applyZones(); };
+window.__learnInfo = () => learn ? { left: learn.left, diffs: learn.diffs } : null;
 window.__state = () => ({ sim: +trig.sim.toFixed(3), why: trig.why, n: results.length, rows: results.map(r => ({ tc: +(r.tc || 0).toFixed(1), v: r.verdict, shift: r.shift == null ? null : +r.shift.toFixed(3), d: r.defects.map(d => [d.kind, +d.size.toFixed(2), +d.cx.toFixed(1), +d.cy.toFixed(1)]), ms: Math.round(r.total), light: r.light })), gold: master && master.stack.length, sig: sigTxt.textContent });
 window.__cvLoaded = async () => {
   let c = window.cv;
